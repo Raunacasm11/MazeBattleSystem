@@ -1,0 +1,30 @@
+# 编译产物与演示发布包（提交源码时不得包含）
+build/
+build-vs/
+out/
+dist/
+*.exe
+*.dll
+*.lib
+*.a
+*.o
+*.obj
+*.pdb
+*.ilk
+
+# IDE 与编辑器个人配置
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+CMakeUserPresets.json
+
+# 系统临时文件
+Thumbs.db
+.DS_Store
+*.log
+*.tmp
+~$*.docx

@@ -1,0 +1,75 @@
+{
+  "rootId": "L1",
+  "nodes": [
+    {
+      "id": "L1",
+      "name": "基础四符号迷宫",
+      "size": "21x21",
+      "difficulty": "基础",
+      "mapFile": "maps/level_1_20x20.txt",
+      "fogOfWar": false,
+      "withSpecial": false,
+      "genAlgo": "dfs",
+      "description": "标准四符号（#、空格、S、E），DFS 随机生成，用于验证基础移动与 BFS/DFS 寻路对比。",
+      "unlocked": true,
+      "cleared": false,
+      "children": ["L2A", "L2B"]
+    },
+    {
+      "id": "L2A",
+      "name": "多分支环路迷宫",
+      "size": "25x25",
+      "difficulty": "进阶",
+      "mapFile": "maps/level_2a_25x25.txt",
+      "fogOfWar": false,
+      "withSpecial": false,
+      "genAlgo": "prim",
+      "description": "Prim 算法生成多环路结构，用于体现 BFS 最短路径与 DFS 路径长度差异。",
+      "unlocked": false,
+      "cleared": false,
+      "children": ["L3A"]
+    },
+    {
+      "id": "L2B",
+      "name": "陷阱与传送机制迷宫",
+      "size": "25x25",
+      "difficulty": "进阶",
+      "mapFile": "maps/level_2b_25x25_trap.txt",
+      "fogOfWar": false,
+      "withSpecial": true,
+      "genAlgo": "dfs",
+      "description": "包含陷阱格(T)、成对传送门(P)与瞬移道具(I)的状态机规则演示。",
+      "unlocked": false,
+      "cleared": false,
+      "children": ["L3B"]
+    },
+    {
+      "id": "L3A",
+      "name": "视野迷雾迷宫",
+      "size": "31x31",
+      "difficulty": "高阶",
+      "mapFile": "maps/level_3a_31x31_fog.txt",
+      "fogOfWar": true,
+      "withSpecial": false,
+      "genAlgo": "prim",
+      "description": "默认开启半径 3 格三态视野迷雾（未探索/已探索/当前视野）；迷雾开启时禁用自动寻路。",
+      "unlocked": false,
+      "cleared": false,
+      "children": []
+    },
+    {
+      "id": "L3B",
+      "name": "综合机制迷宫",
+      "size": "31x31",
+      "difficulty": "综合",
+      "mapFile": "maps/level_3b_31x31_master.txt",
+      "fogOfWar": true,
+      "withSpecial": true,
+      "genAlgo": "prim",
+      "description": "综合演示 31x31 大图、视野迷雾、陷阱格(T)、传送门(P)与瞬移道具(I)。",
+      "unlocked": false,
+      "cleared": false,
+      "children": []
+    }
+  ]
+}
