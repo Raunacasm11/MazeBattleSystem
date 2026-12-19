@@ -1,11 +1,11 @@
 /**
- * 成员 B：多叉关卡树可视化渲染模块（LevelTreeUI）
+ * 成员 B：多叉关卡树终端风可视化渲染模块（LevelTreeUI）
  */
 const LevelTreeUI = (() => {
   function render(treeData, container, onSelectLevel) {
     container.innerHTML = "";
     if (!treeData || !Array.isArray(treeData.nodes) || !treeData.nodes.length) {
-      container.innerHTML = "<p>暂无关卡数据</p>";
+      container.innerHTML = "<p style='color:#a2a9b8;'>暂无关卡树数据</p>";
       return;
     }
 
@@ -34,11 +34,13 @@ const LevelTreeUI = (() => {
       currentLayer = nextLayer;
     }
 
+    const esc = Dialogs.escapeHtml;
+
     levels.forEach((layer, idx) => {
       if (idx > 0) {
         const arrow = document.createElement("div");
         arrow.className = "tree-arrow";
-        arrow.textContent = "▼ 通关上一层对应父关卡后自动解锁 ▼";
+        arrow.textContent = "│  ▼ 通关对应父节点后自动解锁 ▼  │";
         container.appendChild(arrow);
       }
 
@@ -47,24 +49,27 @@ const LevelTreeUI = (() => {
 
       layer.forEach((node) => {
         const card = document.createElement("div");
-        card.className = "tree-node" + (node.cleared ? " cleared" : "") + (!node.unlocked ? " locked" : "");
+        card.className =
+          "tree-node" + (node.cleared ? " cleared" : "") + (!node.unlocked ? " locked" : "");
 
-        const statusBadge = node.cleared ? "✓ 已通关" : node.unlocked ? "● 已解锁" : "🔒 未解锁";
-        const fogBadge = node.fogOfWar ? " · 迷雾" : "";
+        const statusBadge = node.cleared ? "[已通关]" : node.unlocked ? "[已解锁]" : "[未解锁]";
+        const algoTag = node.genAlgo ? String(node.genAlgo).toUpperCase() : "DFS";
+        const tags = [node.difficulty || "", algoTag, node.fogOfWar ? "迷雾" : "", node.withSpecial ? "T/P/I" : ""]
+          .filter(Boolean)
+          .join(" · ");
 
-        const esc = Dialogs.escapeHtml;
         card.innerHTML = `
           <div class="tree-node-head">
             <span>[${esc(node.id)}] ${esc(node.size)}</span>
             <span>${esc(statusBadge)}</span>
           </div>
-          <div style="font-size:13px;margin-bottom:4px;color:#e2e8f0;">${esc(node.name)}</div>
-          <div class="tree-node-desc">难度: ${esc(node.difficulty)}${esc(fogBadge)}<br/>${esc(node.description || "")}</div>
+          <div class="tree-node-title">${esc(node.name)}</div>
+          <div class="tree-node-desc">${esc(tags)}<br/>${esc(node.description || "")}</div>
         `;
 
-        card.addEventListener("click", () => {
+        card.addEventListener("click", (ev) => {
           if (!node.unlocked) return;
-          onSelectLevel(node.id);
+          onSelectLevel(node.id, card, ev);
         });
         rowEl.appendChild(card);
       });
