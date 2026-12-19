@@ -243,10 +243,16 @@ class GamePanel {
 
       if (this.replayIndex >= steps.length) {
         this.activeHead = null;
-        // DFS 搜索完成后，未入选的已探索分支统一呈现褐色底纹，随后最终路径点亮荧光绿
+        // DFS 搜索完成后，仅将未在最终路径上的残余歧途节点标为褐色；
+        // 正确路径全程保持淡绿色，等待随后直接点亮荧光绿，绝不先变褐色
         if (this.replayAlgo === "DFS") {
+          const pathKeySet = new Set(
+            (this.replayData.path || []).map(([pr, pc]) => `${pr},${pc}`)
+          );
           for (const k of this.visitedTick.keys()) {
-            this.brownSet.add(k);
+            if (!pathKeySet.has(k) && !this.brownSet.has(k)) {
+              this.brownSet.add(k);
+            }
           }
         }
         this.replayPhase = this.replayData.found ? "path" : "done";

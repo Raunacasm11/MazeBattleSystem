@@ -94,14 +94,14 @@
     document.getElementById("cmpDfsVisited").textContent = d ? d.visited : "-";
     document.getElementById("cmpDfsMs").textContent = d ? Number(d.ms).toFixed(2) : "-";
 
-    const maxSteps = Math.max(
-      b && b.found ? b.steps : 0,
-      d && d.found ? d.steps : 0
+    const maxMs = Math.max(
+      b ? Number(b.ms || 0) : 0,
+      d ? Number(d.ms || 0) : 0
     );
     document.getElementById("cmpBfsBar").textContent =
-      b && b.found ? makeMiniBar(b.steps, maxSteps) : "";
+      b ? makeMiniBar(Number(b.ms || 0), maxMs) : "";
     document.getElementById("cmpDfsBar").textContent =
-      d && d.found ? makeMiniBar(d.steps, maxSteps) : "";
+      d ? makeMiniBar(Number(d.ms || 0), maxMs) : "";
   }
 
   function resetCompareTable() {

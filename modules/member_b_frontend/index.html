@@ -20,16 +20,16 @@
 
     <div class="start-shell">
       <div class="start-hero">
-        <div class="hero-kicker">┌─ DATA STRUCTURES LAB · C++17 ENGINE ─────────────────────────┐</div>
+        <div class="hero-kicker">DATA STRUCTURES LAB · C++17 ENGINE</div>
         <!-- 逐字符纯色离散渐变块状标题（由 JS 按列着纯色填充） -->
         <pre id="asciiLogo" class="ascii-logo" aria-label="MAZE BATTLE"></pre>
         <p class="hero-subtitle">图邻接表 · BFS 队列最短路 · DFS 显式栈 · 多叉关卡树 · 顺序表 Top10 · TCP 联机</p>
       </div>
 
-      <!-- 中部精简核心入口（纯键盘操作，禁用鼠标交互） -->
+      <!-- 中部精简核心入口（纯排版无框 + 纯键盘操作） -->
       <div class="start-menu-box">
         <div class="box-header">
-          <span>┌─ COMMAND MENU ────────────────────────────────────</span>
+          <span>COMMAND MENU</span>
           <span class="hint-dim">↑/↓ 移动 · Enter 确认</span>
         </div>
 
@@ -71,7 +71,7 @@
         </div>
 
         <div class="start-box-footer">
-          <span>└─ 起始页仅支持键盘操作：↑/↓ 或 W/S 选择 · 1-5 直达 · Enter 执行</span>
+          <span>起始页仅支持键盘操作：↑/↓ 或 W/S 选择 · 1-5 直达 · Enter 执行</span>
           <span class="ambient-tag">BG:<strong id="lblAmbientAlgo">BFS</strong></span>
         </div>
       </div>
@@ -154,7 +154,7 @@
             </div>
 
             <div id="legendPopover" class="legend-popover hidden">
-              <div class="popover-head">┌─ 完整图例（12 项）────────────────────────────────┐</div>
+              <div class="popover-head">完整图例（12 项）</div>
               <div class="legend-full-grid">
                 <span class="lg-item"><i class="lg-glyph wall">█</i>墙体 (#)</span>
                 <span class="lg-item"><i class="lg-glyph floor">·</i>通路 (空格)</span>
@@ -174,11 +174,11 @@
         </div>
       </section>
 
-      <!-- 右侧终端检验栏（3 组功能区） -->
+      <!-- 右侧终端检验栏（3 组纯排版分区，无矩形外框） -->
       <aside class="inspector-panel">
         <!-- 组 1：寻路与回放控制 -->
         <section class="term-card">
-          <div class="term-card-head">┌─ 01 / 寻路与回放控制 ────────────────┐</div>
+          <div class="term-card-head">01 / 寻路与回放控制</div>
           <div class="term-card-body">
             <div class="algo-btn-row">
               <button id="btnBFS" class="cli-btn solid-bfs">[ BFS 最短寻路 ]</button>
@@ -205,7 +205,7 @@
 
         <!-- 组 2：BFS vs DFS 实测对比（字符条紧跟耗时后） -->
         <section class="term-card">
-          <div class="term-card-head">┌─ 02 / BFS vs DFS 实测对比 ───────────┐</div>
+          <div class="term-card-head">02 / BFS vs DFS 实测对比</div>
           <div class="term-card-body">
             <table class="cli-table">
               <thead>
@@ -243,7 +243,7 @@
 
         <!-- 组 3：对局与快捷操作 -->
         <section class="term-card">
-          <div class="term-card-head">┌─ 03 / 对局与快捷操作 ────────────────┐</div>
+          <div class="term-card-head">03 / 对局与快捷操作</div>
           <div class="term-card-body">
             <button id="btnTeleport" class="cli-btn solid-teleport full-w">
               ✦ [ SPACE ] 瞬移道具 (<span id="lblTeleport">0</span>)
@@ -305,12 +305,12 @@
   </section>
 
   <!-- =================================================================== -->
-  <!-- 模态弹窗集合（纯 2D 直角终端框）                                     -->
+  <!-- 模态弹窗集合（无外框纯色层级覆盖）                                   -->
   <!-- =================================================================== -->
   <div id="modalLevelTree" class="modal hidden">
     <div class="modal-card wide">
       <div class="modal-head">
-        <h2>┌─ 多叉关卡树（通关父节点解锁子节点）─┐</h2>
+        <h2>多叉关卡树（通关父节点解锁子节点）</h2>
         <button class="modal-close" data-close="modalLevelTree">[×]</button>
       </div>
       <div id="levelTreeContainer" class="tree-container"></div>
@@ -320,7 +320,7 @@
   <div id="modalGenerator" class="modal hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h2>┌─ 随机迷宫生成 / 文本导入 ─┐</h2>
+        <h2>随机迷宫生成 / 文本导入</h2>
         <button class="modal-close" data-close="modalGenerator">[×]</button>
       </div>
       <div class="form-body">
@@ -355,7 +355,7 @@
   <div id="modalOnline" class="modal hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h2>┌─ TCP 局域网双人联机对战 ─┐</h2>
+        <h2>TCP 局域网双人联机对战</h2>
         <button class="modal-close" data-close="modalOnline">[×]</button>
       </div>
       <div class="form-body">
@@ -380,7 +380,7 @@
   <div id="modalRank" class="modal hidden">
     <div class="modal-card wide">
       <div class="modal-head">
-        <h2>┌─ 历史成绩排行榜（顺序表 Top 10）─┐</h2>
+        <h2>历史成绩排行榜（顺序表 Top 10）</h2>
         <button class="modal-close" data-close="modalRank">[×]</button>
       </div>
       <div class="rank-body">
@@ -405,7 +405,7 @@
   <div id="modalResult" class="modal hidden">
     <div class="modal-card">
       <div class="modal-head">
-        <h2 id="resTitle">┌─ 提示 ─┐</h2>
+        <h2 id="resTitle">提示</h2>
         <button class="modal-close" data-close="modalResult">[×]</button>
       </div>
       <div id="resBody" class="result-body"></div>
