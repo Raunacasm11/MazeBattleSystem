@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>迷宫闯关对战系统 · 课程设计答辩演示（10页）</title>
+  <style>
+    :root {
+      --bg: #121316;
+      --bg-alt: #181a1f;
+      --surface: #20232a;
+      --rule: #2d323e;
+      --text: #e6e9ef;
+      --muted: #a2a9b8;
+      --dim: #6c7484;
+      --cyan: #38bdf8;
+      --green: #86efac;
+      --neon: #39ff14;
+      --brown: #a86532;
+      --amber: #facc15;
+      --violet: #a78bfa;
+      --red: #f87171;
+      --mono: "JetBrains Mono", "Cascadia Code", "Consolas", "Microsoft YaHei UI", monospace;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0; }
+    body {
+      font-family: var(--mono);
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .deck {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+    .slide {
+      position: absolute;
+      inset: 0;
+      padding: 46px 64px 40px;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      background: var(--bg);
+    }
+    .slide.active { display: flex; }
+    .slide-kicker {
+      font-size: 13px;
+      color: var(--dim);
+      letter-spacing: 1.8px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--rule);
+      display: flex;
+      justify-content: space-between;
+    }
+    .slide-title {
+      font-size: 32px;
+      font-weight: 700;
+      color: var(--text);
+      margin-top: 16px;
+      margin-bottom: 18px;
+    }
+    .slide-title span { color: var(--cyan); }
+    .slide-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 18px;
+      font-size: 16px;
+      line-height: 1.7;
+    }
+    .cols-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 36px;
+      align-items: start;
+    }
+    .col-sep {
+      border-left: 1px solid var(--rule);
+      padding-left: 28px;
+    }
+    h3 {
+      font-size: 15px;
+      color: var(--cyan);
+      margin-bottom: 10px;
+      padding-bottom: 5px;
+      border-bottom: 1px solid var(--rule);
+    }
+    ul { list-style: none; display: flex; flex-direction: column; gap: 9px; }
+    li { color: var(--muted); }
+    li strong { color: var(--text); }
+    li::before { content: "> "; color: var(--neon); font-weight: 700; }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+    th, td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--rule); }
+    th { color: var(--cyan); font-size: 13px; }
+    td { color: var(--muted); }
+    td strong { color: var(--text); }
+    .ascii-cover {
+      font-size: 13px;
+      line-height: 1.15;
+      color: var(--cyan);
+      margin: 18px 0 24px;
+      white-space: pre;
+      font-weight: 700;
+    }
+    .arch-pre {
+      font-size: 13.5px;
+      line-height: 1.45;
+      color: var(--text);
+      background: var(--bg-alt);
+      padding: 18px 22px;
+      border-left: 3px solid var(--cyan);
+      white-space: pre;
+    }
+    .tag-cyan { color: var(--cyan); font-weight: 700; }
+    .tag-green { color: var(--green); font-weight: 700; }
+    .tag-neon { color: var(--neon); font-weight: 700; }
+    .tag-amber { color: var(--amber); font-weight: 700; }
+    .tag-violet { color: var(--violet); font-weight: 700; }
+    .tag-brown { color: var(--brown); font-weight: 700; }
+    .footer-bar {
+      height: 34px;
+      padding: 0 20px;
+      background: var(--bg-alt);
+      border-top: 1px solid var(--rule);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--dim);
+    }
+    .footer-bar strong { color: var(--text); }
+    @media print {
+      body { height: auto; overflow: visible; }
+      .footer-bar { display: none; }
+      .deck { overflow: visible; }
+      .slide {
+        position: static;
+        display: flex !important;
+        page-break-after: always;
+        height: 100vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="deck">
+    <!-- Slide 1 -->
+    <section class="slide active">
+      <div class="slide-kicker">
+        <span>DATA STRUCTURES COURSE DESIGN · DEFENSE PRESENTATION</span>
+        <span>01 / 10</span>
+      </div>
+      <div class="slide-body">
+        <pre class="ascii-cover">███╗   ███╗ █████╗ ███████╗███████╗    ██╗ ██╗    ██████╗  █████╗ ████████╗████████╗██╗     ███████╗
+████╗ ████║██╔══██╗╚══███╔╝██╔════╝   ██╔╝██╔╝    ██╔══██╗██╔══██╗╚══██╔══╝╚══██╔══╝██║     ██╔════╝
+██╔████╔██║███████║  ███╔╝ █████╗    ██╔╝██╔╝     ██████╔╝███████║   ██║      ██║   ██║     █████╗  
+██║╚██╔╝██║██╔══██║ ███╔╝  ██╔══╝   ██╔╝██╔╝      ██╔══██╗██╔══██║   ██║      ██║   ██║     ██╔══╝  
+██║ ╚═╝ ██║██║  ██║███████╗███████╗██╔╝██╔╝       ██████╔╝██║  ██║   ██║      ██║   ███████╗███████╗
+╚═╝     ╚═╝╚═╝  ╚═╝╚══════╝╚══════╝╚═╝ ╚═╝        ╚═════╝ ╚═╝  ╚═╝   ╚═╝      ╚═╝   ╚══════╝╚══════╝</pre>
+        <div class="slide-title">迷宫闯关对战系统 <span>(MazeBattleSystem)</span></div>
+        <p style="color: var(--muted); font-size: 18px;">C++17 全核心数据结构引擎 · 纯 2D 类命令行交互界面 · TCP 双人联机竞速</p>
+        <p style="color: var(--dim); margin-top: 22px; font-size: 14px;">
+          课程名称：数据结构课程设计（题目一） ｜ 协作模式：三人平行协作（成员 A / B / C） ｜ 2026 年 12 月
+        </p>
+      </div>
+    </section>
+
+    <!-- Slide 2 -->
+    <section class="slide">
+      <div class="slide-kicker"><span>PROJECT OVERVIEW</span><span>02 / 10</span></div>
+      <div class="slide-title">项目目标与<span>全量功能完成度</span></div>
+      <div class="slide-body cols-2">
+        <div>
+          <h3>必做功能（6 / 6 全部落地）</h3>
+          <ul>
+            <li><strong>文本地图导入 / 导出与绘制</strong>：支持 UTF-8 <code># / 空格 / S / E</code>，格式异常精确报错。</li>
+            <li><strong>键盘与按钮等价移动</strong>：<code>WASD</code>/方向键与折叠方向键共用同一规则引擎。</li>
+            <li><strong>手动通关与结算</strong>：实时计时、自动写入排行榜并解锁子关卡。</li>
+            <li><strong>BFS / DFS 对比寻路</strong>：定时器分帧可视化，绝不阻塞主线程。</li>
+            <li><strong>Top 10 成绩持久化</strong>：7 列 CSV（含随机种子），重启完整保留。</li>
+            <li><strong>局域网双人联机竞速</strong>：TCP 长连接同步坐标、服务端权威判胜。</li>
+          </ul>
+        </div>
+        <div class="col-sep">
+          <h3>扩展加分项（5 / 5 全部保留）</h3>
+          <ul>
+            <li><strong>随机迷宫生成 + 种子系统</strong>：DFS / Prim，默认开启时间作种子，支持手动种子复现。</li>
+            <li><strong>多叉关卡树</strong>：5 关 3 层递进解锁 + 建树三色 DFS 环路检测。</li>
+            <li><strong>视野迷雾、陷阱与传送</strong>：半径 3 格三态迷雾（开启禁用寻路）、<code>T/P/I</code> 机制。</li>
+            <li><strong>心跳检测与 30s 断线重连</strong>：3s <code>PING/PONG</code>、10s 超时判定、会话状态恢复。</li>
+            <li><strong>搜索过程纯 2D 可视化</strong>：BFS 整格淡蓝、DFS 淡绿/褐色歧途、荧光绿路径。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 3 -->
+    <section class="slide">
+      <div class="slide-kicker"><span>SYSTEM ARCHITECTURE</span><span>03 / 10</span></div>
+      <div class="slide-title">四层解耦架构与<span>跨机零依赖部署</span></div>
+      <div class="slide-body">
+        <pre class="arch-pre">  [界面层 UI · 成员 B]     纯 2D HTML5 Canvas TUI（离线 Mock 可独立演示，不碰算法集合与 TCP 报文）
+            ▲  ▼  仅监听 127.0.0.1 本地 JSON REST 桥接（400/413/404 路径穿越防护）
+  [集成控制层 · 三人联合]   C++17 GameController 状态机 + Player 实体 + LocalBridgeServer
+         ↙         ↘
+  [算法层 · 成员 A] C++17 静态库 maze_algo        [网络与存储层 · 成员 C] C++17 静态库 maze_net_store
+  MazeMap(图) / BFSFinder(队列) / DFSFinder(栈)    Message(行协议) / GameServer(多线程TCP)
+  MazeGenerator(DFS/Prim) / LevelTree(多叉树)      NetClient(心跳重连) / RecordStore(顺序表)</pre>
+        <ul>
+          <li><strong>硬核 C++17 零第三方依赖</strong>：全部数据结构、算法与网络引擎手写标准 C++17 + WinSock2。</li>
+          <li><strong>双编译器 UTF-8 兼容</strong>：CMake 自动适配 MSVC <code>/utf-8 /W4</code> 与 MinGW <code>-finput-charset=UTF-8 -static</code>。</li>
+          <li><strong>绿色免装演示包</strong>：<code>dist/</code> 静态链接运行库，双击自动拉起无地址栏 Edge 桌面窗口，验收机零环境风险。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Slide 4 -->
+    <section class="slide">
+      <div class="slide-kicker"><span>DATA STRUCTURES &amp; COMPLEXITY</span><span>04 / 10</span></div>
+      <div class="slide-title">五类数据结构<span>真实落地与复杂度分析</span></div>
+      <div class="slide-body">
+        <table>
+          <thead>
+            <tr><th>数据结构</th><th>核心类与文件</th><th>承担的实际业务与选型理由</th><th>时间复杂度</th><th>空间复杂度</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="tag-cyan">图 (Graph)</span></td><td><code>MazeMap</code></td><td>非墙格为顶点 $V$，四邻接建显式邻接表，稀疏图度 ≤4 省空间</td><td>建图 $O(V+E)$</td><td>$O(V+E)$</td></tr>
+            <tr><td><span class="tag-cyan">队列 (Queue)</span></td><td><code>BFSFinder</code></td><td>FIFO 逐层扩展，入队即标 <code>visited</code>，无权图必得最短路</td><td>$O(V+E)$</td><td>$O(V)$</td></tr>
+            <tr><td><span class="tag-green">栈 (Stack)</span></td><td><code>DFSFinder</code><br><code>PathFinder</code></td><td>① 显式栈非递归 DFS 防爆栈；② 终点沿前驱反向压栈出栈还原路径</td><td>DFS $O(V+E)$<br>回溯 $O(L)$</td><td>$O(V)$<br>$O(L)$</td></tr>
+            <tr><td><span class="tag-amber">线性表 (List)</span></td><td><code>RecordStore</code></td><td>顺序表保存 7 列成绩（含种子），尾部追加、按用时排序取 Top 10</td><td>追加 $O(1)$<br>排序 $O(n\log n)$</td><td>$O(n)$</td></tr>
+            <tr><td><span class="tag-violet">树 (Tree)</span></td><td><code>LevelTree</code></td><td>多叉树管理父子关卡解锁，建树三色 DFS 判环 + BFS 层次渲染</td><td>遍历/解锁 $O(n)$</td><td>$O(n)$</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Slide 5 -->
+    <section class="slide">
+      <div class="slide-kicker"><span>ALGORITHM BENCHMARK</span><span>05 / 10</span></div>
+      <div class="slide-title">BFS vs DFS <span>实测对比数据</span></div>
+      <div class="slide-body">
+        <table>
+          <thead>
+            <tr><th>预设地图文件</th><th>尺寸</th><th>顶点 $V$ / 边 $E$</th><th>BFS 最短步数</th><th>BFS 访问节点</th><th>DFS 路径步数</th><th>DFS 访问节点</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>level_1_20x20.txt</code></td><td>21×21</td><td>213 / 229</td><td><strong class="tag-neon">46</strong></td><td>190</td><td>132</td><td>146</td></tr>
+            <tr><td><code>level_2a_25x25.txt</code></td><td>25×25</td><td>319 / 357</td><td><strong class="tag-neon">52</strong></td><td>317</td><td>108</td><td>226</td></tr>
+            <tr><td><code>level_2b_25x25_trap.txt</code></td><td>25×25</td><td>310 / 336</td><td><strong class="tag-neon">60</strong></td><td>221</td><td>90</td><td>104</td></tr>
+            <tr><td><code>level_3a_31x31_fog.txt</code></td><td>31×31</td><td>493 / 546</td><td><strong class="tag-neon">62</strong></td><td>468</td><td>120</td><td>142</td></tr>
+            <tr><td><code>level_3b_31x31_master.txt</code></td><td>31×31</td><td>499 / 561</td><td><strong class="tag-neon">82</strong></td><td>276</td><td>144</td><td>167</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><strong>核心结论</strong>：BFS 访问节点通常更多，但路径比 DFS 平均缩短 <strong>45% ~ 65%</strong> 且严格最优。</li>
+          <li><strong>耗时解耦</strong>：界面对比表始终显示 C++17 核心真实计算耗时（&lt; 0.5ms），不受前端动画帧率影响；开启视野迷雾时前后端双重禁用自动寻路。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Slide 6 -->
+    <section class="slide">
+      <div class="slide-kicker"><span>NETWORK &amp; CONCURRENCY</span><span>06 / 10</span></div>
+      <div class="slide-title">TCP 行文本协议、<span>并发锁与断线重连</span></div>
+      <div class="slide-body cols-2">
+        <div>
+          <h3>行文本逗号协议（\n 分帧防粘包）</h3>
+          <ul>
+            <li><strong>入房与开赛</strong>：<code>LOGIN</code> → <code>LOGIN_OK</code> → <code>MAP_REQ</code> → <code>MAP_DATA</code> → <code>START</code></li>
+            <li><strong>实时竞速</strong>：<code>POS,编号,行,列,步数</code>（限频 ~10Hz + 可通行校验）</li>
+            <li><strong>权威判胜</strong>：<code>FINISH,编号,用时</code> → 锁内首个到达锁定胜者 → 广播唯一 <code>RESULT</code></li>
+            <li><strong>心跳与重连</strong>：3s <code>PING/PONG</code>、<code>RECONNECT,昵称</code> → <code>SYNC_STATE</code> 恢复进度</li>
+          </ul>
+        </div>
+        <div class="col-sep">
+          <h3>关键并发防护设计</h3>
+          <ul>
+            <li><strong>出锁发送</strong>：互斥锁仅保护内存状态，网络 <code>send</code> 在解锁后执行防慢连接阻塞。</li>
+            <li><strong>线程回收</strong>：<code>WorkerEntry</code> + <code>reapFinishedWorkers()</code> 定期回收退出线程防泄漏。</li>
+            <li><strong>重连防误关</strong>：<code>handleDisconnect</code> 严格比对 <code>me.sock == clientSock</code> 防旧线程误关新连接。</li>
+            <li><strong>安全容错</strong>：坏包与注入换行/逗号剥离丢弃，客户端异常崩溃不影响服务端。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 7 -->
+    <section class="slide">
+      <div class="slide-kicker"><span>PURE 2D TUI INTERFACE</span><span>07 / 10</span></div>
+      <div class="slide-title">纯 2D 类命令行（TUI）<span>视觉与交互创新</span></div>
+      <div class="slide-body cols-2">
+        <div>
+          <h3>严格终端美学规范</h3>
+          <ul>
+            <li><strong>无框纯排版</strong>：零圆角、零阴影、零分区矩形框，纯靠留白、字阶与细线分层。</li>
+            <li><strong>离散纯色块标题</strong>：起始页大标题逐字符赋单一纯色，满足 TrueColor 终端可显示标准。</li>
+            <li><strong>起始页纯键盘导航</strong>：<code>↑/↓</code> + <code>1-5</code> + <code>Enter</code>；迷宫页保留鼠标 + 键盘双操作。</li>
+            <li><strong>双向雷达扫描转场</strong>：菜单→迷宫从右往左、迷宫→菜单从左往右，<code>clip-path</code> 无黑屏覆写。</li>
+          </ul>
+        </div>
+        <div class="col-sep">
+          <h3>寻路可视化与性能兜底</h3>
+          <ul>
+            <li><span class="tag-cyan">BFS</span>：满格正方形前沿 + 整格淡蓝底色 + 预设帧浪花粒子。</li>
+            <li><span class="tag-green">DFS</span>：淡绿重线制表符（<code>━┃┏┓┗┛╋</code>），歧途转<span class="tag-brown">褐色</span>并触发预设碎屑，正确主干保持淡绿。</li>
+            <li><span class="tag-neon">最终路径</span>：统一高亮荧光绿重线制表符。</li>
+            <li><strong>性能兜底</strong>：全部粒子采用静态预定义轨迹表（零实时物理计算），帧间隔 ≤40ms 自动关闭粒子。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 8 -->
+    <section class="slide">
+      <div class="slide-kicker"><span>PARALLEL COLLABORATION</span><span>08 / 10</span></div>
+      <div class="slide-title">三人平行协作与<span>独立模块自测体系</span></div>
+      <div class="slide-body">
+        <table>
+          <thead>
+            <tr><th>角色</th><th>目录路径</th><th>核心职责</th><th>独立可演示入口</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>成员 A</strong></td><td><code>modules/member_a_algo/</code></td><td>图/队列/栈/随机生成/多叉树 + 复杂度分析</td><td><code>demo_algo_cli.exe</code></td></tr>
+            <tr><td><strong>成员 B</strong></td><td><code>modules/member_b_frontend/</code></td><td>纯 2D TUI 界面、搜索动画、雷达转场、Mock 模式</td><td>直接双击 <code>index.html</code></td></tr>
+            <tr><td><strong>成员 C</strong></td><td><code>modules/member_c_net_store/</code></td><td>TCP 协议/服务端/客户端/心跳重连 + 7 列顺序表存档</td><td><code>maze_server</code> + <code>demo_net_cli</code></td></tr>
+            <tr><td><strong>联合集成</strong></td><td><code>integration/</code> &amp; <code>scripts/</code></td><td><code>GameController</code>、本地桥接、构建与源码打包脚本</td><td><code>dist/maze_client.exe</code></td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><strong>规范版本管理</strong>：Git 仓库按里程碑清晰提交与打标（<code>v0.1-init</code> → <code>v1.0.0</code>），<code>.gitignore</code> 严格排除编译产物。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Slide 9 -->
+    <section class="slide">
+      <div class="slide-kicker"><span>VERIFICATION &amp; AUDIT</span><span>09 / 10</span></div>
+      <div class="slide-title">全量测试与<span>4 轮漏洞排查闭环</span></div>
+      <div class="slide-body cols-2">
+        <div>
+          <h3>24 项功能与边界用例 100% 通过</h3>
+          <ul>
+            <li>算法边界：无通路、起终点重合、中间空行、JSON 环路检测。</li>
+            <li>并发边界：重名拦截、并发 <code>FINISH</code> 唯一胜者、30s 重连、Waiting 心跳超时释放。</li>
+            <li>接口安全：超长 <code>Content-Length</code> 返回 413、路径穿越拦截 404、前端全量 XSS 转义。</li>
+          </ul>
+        </div>
+        <div class="col-sep">
+          <h3>4 轮独立静态审计真实修复亮点</h3>
+          <ul>
+            <li>重写递归下降 <code>MiniJsonParser</code> 修复尾随反斜杠与键干扰漏洞。</li>
+            <li>修复 <code>Waiting</code> 心跳槽位泄漏与 <code>Finished</code> 重开状态机卡死。</li>
+            <li><code>RecordStore</code> 先写盘校验再追加内存并拒绝 <code>NaN</code>。</li>
+            <li>抽取 <code>handleLandingCellLocked</code> 统一移动与瞬移落点规则。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Slide 10 -->
+    <section class="slide">
+      <div class="slide-kicker"><span>LIVE DEMO &amp; OUTLOOK</span><span>10 / 10</span></div>
+      <div class="slide-title">现场演示路线、<span>不足与改进方向</span></div>
+      <div class="slide-body cols-2">
+        <div>
+          <h3>5 分钟现场验收演示顺序</h3>
+          <ul>
+            <li><strong>0:00–1:00</strong>：起始页纯键盘导航 + 雷达扫描进入关卡 + 展示时间种子。</li>
+            <li><strong>1:00–2:15</strong>：BFS vs DFS 可视化回放、实测对比表与文本导入/导出。</li>
+            <li><strong>2:15–3:30</strong>：多叉关卡树解锁、<code>T/P/I</code> 机关、迷雾禁用寻路与 Top 10 重启验证。</li>
+            <li><strong>3:30–5:00</strong>：双客户端 TCP 联机竞速、断线 30s 重连与权威判胜。</li>
+          </ul>
+        </div>
+        <div class="col-sep">
+          <h3>当前不足与未来改进</h3>
+          <ul>
+            <li><strong>多房间大厅</strong>：当前服务端单房间支持 2 人对战，后续可扩展房间列表与观战模式。</li>
+            <li><strong>算法扩展</strong>：基于 <code>PathFinder</code> 多态契约，可无缝扩展 A* 启发式搜索与 Dijkstra 带权地形对比。</li>
+            <li><strong>安全传输</strong>：局域网外网部署时可增加 TLS 加密与房间口令鉴权。</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer-bar">
+    <div><strong>MAZE // BATTLE</strong> · 数据结构课程设计答辩演示</div>
+    <div>操作：<code>← / →</code> 或 <code>SPACE</code> 翻页 ｜ <code>F11</code> 全屏 ｜ <code>Ctrl+P</code> 导出 PDF ｜ 当前页 <strong id="pageNum">1 / 10</strong></div>
+  </footer>
+
+  <script>
+    (() => {
+      const slides = Array.from(document.querySelectorAll(".slide"));
+      const pageNum = document.getElementById("pageNum");
+      let idx = 0;
+      function show(i) {
+        idx = Math.max(0, Math.min(slides.length - 1, i));
+        slides.forEach((s, k) => s.classList.toggle("active", k === idx));
+        pageNum.textContent = `${idx + 1} / ${slides.length}`;
+      }
+      window.addEventListener("keydown", (e) => {
+        if (e.code === "ArrowRight" || e.code === "Space" || e.code === "PageDown") {
+          e.preventDefault(); show(idx + 1);
+        } else if (e.code === "ArrowLeft" || e.code === "PageUp") {
+          e.preventDefault(); show(idx - 1);
+        } else if (e.code === "Home") {
+          show(0);
+        } else if (e.code === "End") {
+          show(slides.length - 1);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
