@@ -1,17 +1,14 @@
 /**
- * 成员 B：终端动效引擎（FX Engine）
+ * 成员 B：纯 2D 终端动效引擎（FXEngine）
  *
- * 包含三个独立、低开销且按需启停的动效子系统：
- *   1. ParticleFX   ：仅用于低频关键操作的克制符号/像素粒子爆开
- *   2. TransitionFX ：高速数据流扫过 + 短暂乱码解密收敛转场（~360ms）
- *   3. AmbientBgFX  ：起始页低对比度迷宫暗纹上自动循环演示 BFS 海浪 / DFS 藤蔓
+ * 1. renderDiscreteAsciiLogo : 起始页块字符主标题，逐字符赋单一纯色排列出离散渐变（零 CSS 平滑渐变）
+ * 2. PRESET_PATHS            : 全部粒子（按钮、BFS 前沿浪花、DFS 绿变褐碎屑）均采用预设静态帧路径查表，零实时物理计算
+ * 3. TransitionFX            : 双向雷达扫描覆写转场（菜单→迷宫从右往左、迷宫→菜单从左往右），旧画面不变黑，随新画面完全遮盖后再隐藏
+ * 4. AmbientBgFX             : 起始页低对比度暗纹迷宫，自动循环柔和演示 BFS / DFS
  */
 const FXEngine = (() => {
-  // ---------------------------------------------------------------------------
-  // 工具：将 4-bit 方向掩码（UP=1, DOWN=2, LEFT=4, RIGHT=8）映射为重线制表符
-  // ---------------------------------------------------------------------------
   const HEAVY_BOX = {
-    0: "●",
+    0: "■",
     1: "╹",
     2: "╻",
     3: "┃",
@@ -38,15 +35,97 @@ const FXEngine = (() => {
   }
 
   // ===========================================================================
-  // 1. ParticleFX：低频关键按钮的克制粒子反馈
+  // 1. 起始页块字符主标题：每个块状字符均为纯色，按列排列形成离散渐变
+  // ===========================================================================
+  const LOGO_LINES = [
+    "███╗   ███╗ █████╗ ███████╗███████╗    ██╗ ██╗    ██████╗  █████╗ ████████╗████████╗██╗     ███████╗",
+    "████╗ ████║██╔══██╗╚══███╔╝██╔════╝   ██╔╝██╔╝    ██╔══██╗██╔══██╗╚══██╔══╝╚══██╔══╝██║     ██╔════╝",
+    "██╔████╔██║███████║  ███╔╝ █████╗    ██╔╝██╔╝     ██████╔╝███████║   ██║      ██║   ██║     █████╗  ",
+    "██║╚██╔╝██║██╔══██║ ███╔╝  ██╔══╝   ██╔╝██╔╝      ██╔══██╗██╔══██║   ██║      ██║   ██║     ██╔══╝  ",
+    "██║ ╚═╝ ██║██║  ██║███████╗███████╗██╔╝██╔╝       ██████╔╝██║  ██║   ██║      ██║   ███████╗███████╗",
+    "╚═╝     ╚═╝╚═╝  ╚═╝╚══════╝╚══════╝╚═╝ ╚═╝        ╚═════╝ ╚═╝  ╚═╝   ╚═╝      ╚═╝   ╚══════╝╚══════╝",
+  ];
+
+  // 终端离散纯色阶（从左至右每一块区使用单一纯色，理论 100% 原版 TrueColor 终端可显示）
+  const LOGO_PALETTE = [
+    "#38bdf8",
+    "#22d3ee",
+    "#2dd4bf",
+    "#34d399",
+    "#86efac",
+    "#a78bfa",
+    "#818cf8",
+    "#38bdf8",
+  ];
+
+  function renderDiscreteAsciiLogo(el) {
+    if (!el) return;
+    const maxLen = Math.max(...LOGO_LINES.map((l) => l.length));
+    const frag = document.createDocumentFragment();
+    LOGO_LINES.forEach((line, rowIdx) => {
+      for (let col = 0; col < line.length; col++) {
+        const ch = line[col];
+        if (ch === " ") {
+          frag.appendChild(document.createTextNode(" "));
+        } else {
+          const span = document.createElement("span");
+          const band = Math.min(
+            LOGO_PALETTE.length - 1,
+            Math.floor((col / maxLen) * LOGO_PALETTE.length)
+          );
+          span.style.color = LOGO_PALETTE[band];
+          span.textContent = ch;
+          frag.appendChild(span);
+        }
+      }
+      if (rowIdx < LOGO_LINES.length - 1) {
+        frag.appendChild(document.createTextNode("\n"));
+      }
+    });
+    el.innerHTML = "";
+    el.appendChild(frag);
+  }
+
+  // ===========================================================================
+  // 2. 预设粒子静态路径表（零实时物理计算，纯查表帧动画）
+  //    每条轨迹为若干帧 [dx, dy, pixelSize, alpha]
+  // ===========================================================================
+  const PRESET_PATHS = {
+    // 低频按钮爆开预设（8 条对称离散像素路径，每条 8 帧）
+    buttonBurst: [
+      [[0,-4,3,1],[0,-10,3,0.9],[0,-17,3,0.75],[0,-23,2,0.55],[0,-28,2,0.35],[0,-31,2,0.15]],
+      [[4,-3,3,1],[11,-8,3,0.9],[18,-13,3,0.75],[24,-16,2,0.55],[29,-18,2,0.35],[32,-19,2,0.15]],
+      [[5,0,3,1],[13,0,3,0.9],[21,1,3,0.75],[28,2,2,0.55],[33,3,2,0.35],[36,4,2,0.15]],
+      [[4,3,3,1],[11,8,3,0.9],[18,13,3,0.75],[23,17,2,0.55],[27,20,2,0.35],[30,22,2,0.15]],
+      [[0,4,3,1],[0,10,3,0.9],[0,16,3,0.75],[0,21,2,0.55],[0,25,2,0.35],[0,28,2,0.15]],
+      [[-4,3,3,1],[-11,8,3,0.9],[-18,13,3,0.75],[-23,17,2,0.55],[-27,20,2,0.35],[-30,22,2,0.15]],
+      [[-5,0,3,1],[-13,0,3,0.9],[-21,1,3,0.75],[-28,2,2,0.55],[-33,3,2,0.35],[-36,4,2,0.15]],
+      [[-4,-3,3,1],[-11,-8,3,0.9],[-18,-13,3,0.75],[-24,-16,2,0.55],[-29,-18,2,0.35],[-32,-19,2,0.15]],
+    ],
+    // BFS 前沿浪花爆开预设（4 条轻快上扬/侧溅像素路径，每条 6 帧）
+    bfsSpray: [
+      [[-2,-3,3,1],[-5,-7,3,0.85],[-8,-9,2,0.65],[-10,-9,2,0.45],[-11,-7,2,0.25],[-12,-5,2,0.1]],
+      [[2,-3,3,1],[5,-7,3,0.85],[8,-9,2,0.65],[10,-9,2,0.45],[11,-7,2,0.25],[12,-5,2,0.1]],
+      [[-4,1,3,1],[-8,-1,2,0.8],[-11,-1,2,0.55],[-13,1,2,0.35],[-14,3,2,0.15],[-15,4,2,0.05]],
+      [[4,1,3,1],[8,-1,2,0.8],[11,-1,2,0.55],[13,1,2,0.35],[14,3,2,0.15],[15,4,2,0.05]],
+    ],
+    // DFS 绿变褐碎屑预设（4 条缓慢飘落像素路径，每条 6 帧）
+    dfsShed: [
+      [[-3,-1,3,0.95],[-5,2,3,0.8],[-6,5,2,0.6],[-7,9,2,0.4],[-7,12,2,0.2],[-8,14,2,0.08]],
+      [[3,-1,3,0.95],[5,2,3,0.8],[6,5,2,0.6],[7,9,2,0.4],[7,12,2,0.2],[8,14,2,0.08]],
+      [[-1,2,2,0.9],[-2,6,2,0.7],[-2,10,2,0.45],[-3,13,2,0.25],[-3,15,2,0.1],[-3,16,2,0.05]],
+      [[2,1,2,0.9],[3,5,2,0.7],[4,9,2,0.45],[4,12,2,0.25],[5,14,2,0.1],[5,16,2,0.05]],
+    ],
+  };
+
+  // ===========================================================================
+  // 3. ParticleFX：全局低频关键按钮预设像素粒子（查表帧动画）
   // ===========================================================================
   const ParticleFX = (() => {
     const canvas = document.getElementById("fxParticleCanvas");
     const ctx = canvas ? canvas.getContext("2d") : null;
-    const GLYPHS = ["·", "▪", "+", "*", "▫"];
-    let particles = [];
+    let bursts = []; // { x, y, color, frame, tick }
     let rafId = null;
-    let enabled = true;
 
     function resize() {
       if (!canvas) return;
@@ -59,91 +138,81 @@ const FXEngine = (() => {
     window.addEventListener("resize", resize);
     resize();
 
-    function burstAt(x, y, color = "#22d3ee", count = 10) {
-      if (!enabled || !ctx) return;
-      const n = Math.min(14, Math.max(4, count));
-      for (let i = 0; i < n; i++) {
-        const angle = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.45;
-        const speed = 1.4 + Math.random() * 2.6;
-        particles.push({
-          x,
-          y,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed - 0.4,
-          life: 1.0,
-          decay: 0.032 + Math.random() * 0.02,
-          color,
-          glyph: GLYPHS[i % GLYPHS.length],
-          size: 10 + Math.floor(Math.random() * 4),
-        });
-      }
+    function burstAt(x, y, color = "#38bdf8") {
+      if (!ctx) return;
+      bursts.push({ x, y, color, frame: 0, subTick: 0 });
       if (!rafId) loop();
     }
 
-    function burstElement(el, color = "#22d3ee", count = 10) {
+    function burstElement(el, color = "#38bdf8") {
       if (!el || !el.getBoundingClientRect) return;
       const r = el.getBoundingClientRect();
-      burstAt(r.left + r.width / 2, r.top + r.height / 2, color, count);
+      burstAt(r.left + r.width / 2, r.top + r.height / 2, color);
     }
 
     function loop() {
       if (!ctx || !canvas) return;
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
 
-      for (let i = particles.length - 1; i >= 0; i--) {
-        const p = particles[i];
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vx *= 0.94;
-        p.vy = p.vy * 0.94 + 0.04;
-        p.life -= p.decay;
-        if (p.life <= 0) {
-          particles.splice(i, 1);
+      for (let i = bursts.length - 1; i >= 0; i--) {
+        const b = bursts[i];
+        const tracks = PRESET_PATHS.buttonBurst;
+        const maxFrames = tracks[0].length;
+        if (b.frame >= maxFrames) {
+          bursts.splice(i, 1);
           continue;
         }
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, p.life);
-        ctx.fillStyle = p.color;
-        ctx.font = `700 ${p.size}px Consolas, monospace`;
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(p.glyph, p.x, p.y);
-        ctx.restore();
+        ctx.fillStyle = b.color;
+        for (let k = 0; k < tracks.length; k++) {
+          const [dx, dy, sz, alpha] = tracks[k][b.frame];
+          ctx.globalAlpha = alpha;
+          ctx.fillRect(Math.round(b.x + dx), Math.round(b.y + dy), sz, sz);
+        }
+        b.subTick++;
+        if (b.subTick >= 3) {
+          b.subTick = 0;
+          b.frame++;
+        }
       }
+      ctx.globalAlpha = 1;
 
-      if (particles.length > 0) {
+      if (bursts.length > 0) {
         rafId = requestAnimationFrame(loop);
       } else {
         rafId = null;
       }
     }
 
-    return {
-      burstAt,
-      burstElement,
-      setEnabled(v) {
-        enabled = !!v;
-      },
-    };
+    return { burstAt, burstElement };
   })();
 
   // ===========================================================================
-  // 2. TransitionFX：高速「数据流扫过」转场动画（~360ms）
+  // 4. TransitionFX：双向雷达扫描覆写转场（旧画面绝不发黑，新画面实时覆盖）
+  //    - direction === "rtl" : 菜单 -> 迷宫，从右往左扫
+  //    - direction === "ltr" : 迷宫 -> 菜单，从左往右扫
   // ===========================================================================
   const TransitionFX = (() => {
     const canvas = document.getElementById("fxTransitionCanvas");
     const ctx = canvas ? canvas.getContext("2d") : null;
-    const SCRAMBLE = "░▒▓█01#$%<>━┃╋◈·";
+    const GLYPHS = "01░▒▓#%<>━┃╋";
     let rafId = null;
+    let activeCleanup = null;
 
-    function play(onMidpoint, durationMs = 360) {
-      if (!canvas || !ctx) {
-        if (onMidpoint) onMidpoint();
-        return;
-      }
+    function playRadarSweep(fromEl, toEl, direction, onDone, durationMs = 340) {
       if (rafId) {
         cancelAnimationFrame(rafId);
         rafId = null;
+      }
+      if (activeCleanup) {
+        activeCleanup();
+        activeCleanup = null;
+      }
+
+      if (!fromEl || !toEl || !canvas || !ctx) {
+        if (fromEl) fromEl.classList.add("hidden");
+        if (toEl) toEl.classList.remove("hidden");
+        if (onDone) onDone();
+        return;
       }
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -154,102 +223,90 @@ const FXEngine = (() => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       canvas.classList.remove("hidden");
 
-      const colW = 16;
-      const rowH = 22;
-      const cols = Math.ceil(W / colW);
-      const rows = Math.ceil(H / rowH);
+      // 旧画面保持完整可见在底层；新画面置于顶层，由 clip-path 随扫描线实时揭开覆写
+      fromEl.classList.remove("hidden", "view-overlay");
+      fromEl.classList.add("view-underlay");
+      fromEl.style.clipPath = "";
+
+      toEl.classList.remove("hidden", "view-underlay");
+      toEl.classList.add("view-overlay");
+      toEl.style.clipPath =
+        direction === "rtl" ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)";
+
+      activeCleanup = () => {
+        fromEl.classList.add("hidden");
+        fromEl.classList.remove("view-underlay", "view-overlay");
+        fromEl.style.clipPath = "";
+        toEl.classList.remove("view-underlay", "view-overlay");
+        toEl.style.clipPath = "";
+        ctx.clearRect(0, 0, W, H);
+        canvas.classList.add("hidden");
+      };
+
       const startTime = performance.now();
-      let midFired = false;
+      const rowH = 22;
+      const rows = Math.ceil(H / rowH);
+      let frameNo = 0;
 
       function frame(now) {
-        const t = Math.min(1, (now - startTime) / durationMs);
-        ctx.clearRect(0, 0, W, H);
+        frameNo++;
+        const rawT = Math.min(1, (now - startTime) / durationMs);
+        // 平滑加速收尾曲线
+        const p = 1 - Math.pow(1 - rawT, 2.2);
 
-        if (t < 0.48) {
-          // 阶段 1：亮线从左向右高速扫过，将旧视图遮盖并闪烁乱码尾迹
-          const p = t / 0.48;
-          const beamX = p * (W + 120) - 40;
-          const solidW = Math.max(0, beamX - 42);
-          ctx.fillStyle = "#121316";
-          ctx.fillRect(0, 0, solidW, H);
-
-          // 扫描前沿乱码带
-          const bandStartCol = Math.max(0, Math.floor((beamX - 88) / colW));
-          const bandEndCol = Math.min(cols, Math.ceil((beamX + 24) / colW));
-          ctx.font = "700 13px Consolas, monospace";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          for (let c = bandStartCol; c < bandEndCol; c++) {
-            const cx = c * colW + colW / 2;
-            const dist = Math.abs(cx - beamX);
-            const alpha = Math.max(0.15, 1 - dist / 90);
-            ctx.fillStyle = dist < 18 ? `rgba(224, 247, 255, ${alpha})` : `rgba(34, 211, 238, ${alpha * 0.85})`;
-            for (let r = 0; r < rows; r++) {
-              if (((c * 17 + r * 31 + Math.floor(now / 28)) & 3) !== 0) {
-                const ch = SCRAMBLE[(c * 13 + r * 7 + Math.floor(now / 24)) % SCRAMBLE.length];
-                ctx.fillText(ch, cx, r * rowH + rowH / 2);
-              }
-            }
-          }
-
-          // 亮青扫光竖线
-          const grad = ctx.createLinearGradient(beamX - 24, 0, beamX + 8, 0);
-          grad.addColorStop(0, "rgba(34, 211, 238, 0)");
-          grad.addColorStop(0.75, "rgba(34, 211, 238, 0.55)");
-          grad.addColorStop(1, "rgba(230, 248, 255, 0.95)");
-          ctx.fillStyle = grad;
-          ctx.fillRect(beamX - 24, 0, 32, H);
+        let beamX = 0;
+        if (direction === "rtl") {
+          // 从右往左扫：新画面从右侧 100% 向左侧 0% 逐步覆盖旧画面
+          const leftPct = ((1 - p) * 100).toFixed(3);
+          toEl.style.clipPath = `inset(0 0 0 ${leftPct}%)`;
+          beamX = W * (1 - p);
         } else {
-          // 中点切换视图 DOM
-          if (!midFired) {
-            midFired = true;
-            if (onMidpoint) onMidpoint();
-          }
-          // 阶段 2：从左向右高速解密揭开新视图
-          const p = (t - 0.48) / 0.52;
-          const revealX = p * (W + 120) - 20;
-          if (revealX < W) {
-            ctx.fillStyle = "#121316";
-            ctx.fillRect(Math.max(0, revealX + 46), 0, W, H);
-          }
+          // 从左往右扫：新画面从左侧 0% 向右侧 100% 逐步覆盖旧画面
+          const rightPct = ((1 - p) * 100).toFixed(3);
+          toEl.style.clipPath = `inset(0 ${rightPct}% 0 0)`;
+          beamX = W * p;
+        }
 
-          const bandStartCol = Math.max(0, Math.floor((revealX - 30) / colW));
-          const bandEndCol = Math.min(cols, Math.ceil((revealX + 76) / colW));
-          ctx.font = "700 13px Consolas, monospace";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          for (let c = bandStartCol; c < bandEndCol; c++) {
-            const cx = c * colW + colW / 2;
-            const dist = Math.abs(cx - revealX);
-            const alpha = Math.max(0, (1 - dist / 76) * (1 - p * 0.25));
-            ctx.fillStyle = dist < 16 ? `rgba(52, 211, 153, ${alpha})` : `rgba(56, 189, 248, ${alpha * 0.7})`;
-            for (let r = 0; r < rows; r++) {
-              if (((c * 11 + r * 23 + Math.floor(now / 26)) & 2) === 0) {
-                const ch = SCRAMBLE[(c * 5 + r * 19 + Math.floor(now / 22)) % SCRAMBLE.length];
-                ctx.fillText(ch, cx, r * rowH + rowH / 2);
-              }
-            }
+        // 在扫描交界处绘制锐利纯 2D 雷达扫描线 + 窄带 ASCII 数据刷新字符（不涂黑任何视图）
+        ctx.clearRect(0, 0, W, H);
+        ctx.fillStyle = "#39ff14";
+        ctx.fillRect(Math.round(beamX) - 1, 0, 2, H);
+
+        ctx.fillStyle = "rgba(56, 189, 248, 0.28)";
+        const bandX = direction === "rtl" ? beamX + 1 : beamX - 25;
+        ctx.fillRect(Math.round(bandX), 0, 24, H);
+
+        ctx.font = "700 12px Consolas, monospace";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const charX = direction === "rtl" ? beamX + 13 : beamX - 13;
+        for (let r = 0; r < rows; r++) {
+          if (((r + frameNo) & 1) === 0) {
+            const ch = GLYPHS[(r * 7 + frameNo * 3) % GLYPHS.length];
+            ctx.fillStyle = (r % 3 === 0) ? "#39ff14" : "#38bdf8";
+            ctx.fillText(ch, Math.round(charX), r * rowH + rowH / 2);
           }
         }
 
-        if (t < 1) {
+        if (rawT < 1) {
           rafId = requestAnimationFrame(frame);
         } else {
-          if (!midFired && onMidpoint) onMidpoint();
-          ctx.clearRect(0, 0, W, H);
-          canvas.classList.add("hidden");
           rafId = null;
+          const finish = activeCleanup;
+          activeCleanup = null;
+          if (finish) finish();
+          if (onDone) onDone();
         }
       }
 
       rafId = requestAnimationFrame(frame);
     }
 
-    return { play };
+    return { playRadarSweep };
   })();
 
   // ===========================================================================
-  // 3. AmbientBgFX：起始页低对比度迷宫暗纹 + 自动循环柔和 BFS/DFS 彩蛋
+  // 5. AmbientBgFX：起始页低对比度迷宫暗纹 + 自动循环 BFS / DFS
   // ===========================================================================
   const AmbientBgFX = (() => {
     const canvas = document.getElementById("bgAmbientCanvas");
@@ -258,22 +315,21 @@ const FXEngine = (() => {
     const COLS = 33;
 
     let grid = [];
-    let algo = "BFS"; // BFS | DFS
+    let algo = "BFS";
     let steps = [];
     let path = [];
     let stepIdx = 0;
     let pathIdx = 0;
-    let phase = "search"; // search | path | hold
+    let phase = "search";
     let holdFrames = 0;
-    let tick = 0;
     let timerId = null;
     let running = false;
 
-    let visitedTick = new Map();
+    let visitedSet = new Set();
     let frontier = new Set();
     let parentMap = new Map();
     let vineMask = new Map();
-    let withered = new Set();
+    let agedSet = new Set();
 
     function buildDemoMaze() {
       grid = Array.from({ length: ROWS }, () => Array(COLS).fill("#"));
@@ -297,7 +353,6 @@ const FXEngine = (() => {
         }
         if (!carved) stack.pop();
       }
-      // 少量环路让 BFS/DFS 形态区别更生动
       for (let r = 2; r < ROWS - 2; r++) {
         for (let c = 2; c < COLS - 2; c++) {
           if (grid[r][c] === "#" && Math.random() < 0.1) {
@@ -357,9 +412,7 @@ const FXEngine = (() => {
 
     function resetRun(nextAlgo) {
       algo = nextAlgo;
-      if (algo === "BFS" || grid.length === 0) {
-        buildDemoMaze();
-      }
+      if (algo === "BFS" || grid.length === 0) buildDemoMaze();
       const { outSteps, outPath } = computeDemoRun(algo);
       steps = outSteps;
       path = outPath;
@@ -367,26 +420,23 @@ const FXEngine = (() => {
       pathIdx = 0;
       phase = "search";
       holdFrames = 0;
-      tick = 0;
-      visitedTick.clear();
+      visitedSet.clear();
       frontier.clear();
       parentMap.clear();
       vineMask.clear();
-      withered.clear();
+      agedSet.clear();
 
       const lbl = document.getElementById("lblAmbientAlgo");
-      if (lbl) lbl.textContent = algo === "BFS" ? "BFS WAVE" : "DFS VINE";
+      if (lbl) lbl.textContent = algo;
     }
 
     function stepFrame() {
-      tick++;
       if (phase === "search") {
-        const batch = 2;
-        for (let b = 0; b < batch && stepIdx < steps.length; b++) {
+        for (let b = 0; b < 2 && stepIdx < steps.length; b++) {
           const st = steps[stepIdx++];
           const ck = `${st.c[0]},${st.c[1]}`;
           frontier.delete(ck);
-          visitedTick.set(ck, tick);
+          visitedSet.add(ck);
 
           if (algo === "DFS") {
             const pk = parentMap.get(ck);
@@ -395,12 +445,12 @@ const FXEngine = (() => {
               vineMask.set(pk, (vineMask.get(pk) || 0) | dirBit(pr, pc, st.c[0], st.c[1]));
               vineMask.set(ck, (vineMask.get(ck) || 0) | dirBit(st.c[0], st.c[1], pr, pc));
             }
-            if (st.f.length === 0) withered.add(ck);
+            if (st.f.length === 0) agedSet.add(ck);
           }
 
           for (const f of st.f) {
             const fk = `${f[0]},${f[1]}`;
-            if (!visitedTick.has(fk)) {
+            if (!visitedSet.has(fk)) {
               frontier.add(fk);
               parentMap.set(fk, ck);
             }
@@ -418,9 +468,7 @@ const FXEngine = (() => {
         }
       } else {
         holdFrames--;
-        if (holdFrames <= 0) {
-          resetRun(algo === "BFS" ? "DFS" : "BFS");
-        }
+        if (holdFrames <= 0) resetRun(algo === "BFS" ? "DFS" : "BFS");
       }
       draw();
     }
@@ -441,7 +489,7 @@ const FXEngine = (() => {
       const offX = Math.floor((W - cs * COLS) / 2);
       const offY = Math.floor((H - cs * ROWS) / 2);
 
-      ctx.font = `700 ${Math.floor(cs * 0.62)}px Consolas, monospace`;
+      ctx.font = `700 ${Math.floor(cs * 0.8)}px Consolas, monospace`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
 
@@ -453,39 +501,31 @@ const FXEngine = (() => {
           const cy = y + cs / 2;
 
           if (grid[r][c] === "#") {
-            ctx.fillStyle = "rgba(52, 57, 69, 0.34)";
-            ctx.fillRect(x + 1, y + 1, cs - 2, cs - 2);
+            ctx.fillStyle = "#262a34";
+            ctx.fillRect(x, y, cs, cs);
             continue;
           }
 
           const k = `${r},${c}`;
           if (algo === "BFS") {
-            if (frontier.has(k)) {
-              ctx.fillStyle = "rgba(34, 211, 238, 0.55)";
-              ctx.fillText("█", cx, cy);
-            } else if (visitedTick.has(k)) {
-              const age = tick - visitedTick.get(k);
-              const ch = age <= 3 ? "▓" : age <= 8 ? "▒" : age <= 15 ? "░" : "·";
-              const alpha = phase === "search" ? Math.max(0.14, 0.44 - age * 0.015) : 0.14;
-              ctx.fillStyle = `rgba(56, 189, 248, ${alpha})`;
-              ctx.fillText(ch, cx, cy);
+            if (frontier.has(k) && phase === "search") {
+              ctx.fillStyle = "#22d3ee";
+              ctx.fillRect(x, y, cs, cs);
+            } else if (visitedSet.has(k)) {
+              ctx.fillStyle = "#1b3347";
+              ctx.fillRect(x, y, cs, cs);
             }
-          } else {
-            if (visitedTick.has(k)) {
-              const mask = vineMask.get(k) || 0;
-              const glyph = HEAVY_BOX[mask] || "╋";
-              ctx.fillStyle = withered.has(k)
-                ? "rgba(110, 118, 135, 0.25)"
-                : "rgba(245, 158, 11, 0.42)";
-              ctx.fillText(glyph, cx, cy);
-            }
+          } else if (visitedSet.has(k)) {
+            const mask = vineMask.get(k) || 0;
+            const glyph = HEAVY_BOX[mask] || "╋";
+            ctx.fillStyle = agedSet.has(k) ? "#a86532" : "#86efac";
+            ctx.fillText(glyph, cx, cy);
           }
         }
       }
 
-      // 柔和路径点亮
       if (pathIdx > 0) {
-        ctx.fillStyle = "rgba(52, 211, 153, 0.65)";
+        ctx.fillStyle = "#39ff14";
         for (let i = 0; i < pathIdx; i++) {
           const [pr, pc] = path[i];
           let mask = 0;
@@ -519,6 +559,8 @@ const FXEngine = (() => {
   return {
     HEAVY_BOX,
     dirBit,
+    PRESET_PATHS,
+    renderDiscreteAsciiLogo,
     ParticleFX,
     TransitionFX,
     AmbientBgFX,

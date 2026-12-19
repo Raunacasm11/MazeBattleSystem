@@ -33,7 +33,7 @@ const Dialogs = (() => {
   }
 
   function showInfo(title, htmlContent) {
-    document.getElementById("resTitle").textContent = `╭─ ${title} ─╮`;
+    document.getElementById("resTitle").textContent = `┌─ ${title} ─┐`;
     document.getElementById("resBody").innerHTML = htmlContent;
     open("modalResult");
   }

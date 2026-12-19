@@ -1,11 +1,10 @@
 /**
- * 成员 B：主控交互调度器（MainFrame）
+ * 成员 B：纯 2D 命令行风格主控交互调度器（MainFrame）
  *
- * 职责：
- *   1. 管理独立起始页（#viewStart）与关卡工作区（#viewGame）的高速数据流转场切换
- *   2. 绑定顶栏下拉菜单、底边折叠图例、字符风速度滑块、BFS/DFS 对比条形图、折叠方向键
- *   3. 实现分级按钮粒子反馈（仅低频关键操作触发）与 150ms 防重入状态轮询
- *   4. 完整保留并对接 C++17 核心引擎的全部必做与扩展能力
+ * - 起始页（#viewStart）：纯键盘操作（↑/↓、W/S、1-5、Enter），禁用鼠标交互
+ * - 迷宫页（#viewGame） ：保留完整鼠标 + 键盘等价操作
+ * - 视图切换：菜单 → 迷宫从右往左雷达覆写扫描（rtl）；迷宫 → 菜单从左往右扫（ltr），旧画面不发黑
+ * - 粒子反馈：全量采用预设静态帧路径（零实时物理计算），且仅对低频关键操作触发
  */
 (() => {
   const viewStart = document.getElementById("viewStart");
@@ -21,42 +20,44 @@
   let pollTimer = null;
   let polling = false;
 
-  // 最近一次 BFS / DFS 实测对比缓存（用于动态绘制迷你字符条形图）
+  // 最近一次 BFS / DFS 实测对比缓存
   const compareMetrics = {
     BFS: null, // { found, steps, visited, ms }
     DFS: null,
   };
 
   // ---------------------------------------------------------------------------
-  // 视图切换（带高速数据流扫过转场）
+  // 双向雷达扫描覆写转场（绝不将旧画面涂黑，新画面实时覆写遮盖旧画面）
   // ---------------------------------------------------------------------------
-  function switchView(targetView, afterSwitch = null) {
+  function switchView(targetView, prepareNewView = null) {
     if (activeView === targetView) {
-      if (afterSwitch) afterSwitch();
+      if (prepareNewView) prepareNewView();
       return;
     }
-    FXEngine.TransitionFX.play(() => {
-      activeView = targetView;
-      if (targetView === "game") {
-        viewStart.classList.add("hidden");
-        viewGame.classList.remove("hidden");
+
+    if (targetView === "game") {
+      // 从菜单进迷宫：从右往左扫（rtl）
+      activeView = "game";
+      if (prepareNewView) prepareNewView();
+      if (currentState) panel.setState(currentState);
+      FXEngine.TransitionFX.playRadarSweep(viewStart, viewGame, "rtl", () => {
         FXEngine.AmbientBgFX.stop();
-        if (currentState) panel.setState(currentState);
-      } else {
+      });
+    } else {
+      // 从迷宫返回菜单：从左往右扫（ltr）
+      activeView = "start";
+      if (prepareNewView) prepareNewView();
+      FXEngine.AmbientBgFX.start();
+      FXEngine.TransitionFX.playRadarSweep(viewGame, viewStart, "ltr", () => {
         panel.clearReplay();
-        viewGame.classList.add("hidden");
-        viewStart.classList.remove("hidden");
-        FXEngine.AmbientBgFX.start();
-      }
-      if (afterSwitch) afterSwitch();
-    }, 360);
+      });
+    }
   }
 
   // ---------------------------------------------------------------------------
-  // 字符条形图与 ASCII 速度条渲染工具
+  // 字符风速度条 & 耗时后置迷你字符条
   // ---------------------------------------------------------------------------
   function renderAsciiSpeedBar(ms) {
-    // 30ms（最快）-> 满格，150ms（最慢）-> 1格
     const ratio = (150 - ms) / (150 - 30);
     const filled = Math.max(1, Math.min(10, Math.round(ratio * 9) + 1));
     const bar = "█".repeat(filled) + "░".repeat(10 - filled);
@@ -68,9 +69,9 @@
   }
 
   function makeMiniBar(val, maxVal) {
-    if (val === null || val === undefined || maxVal <= 0) return "·";
+    if (val === null || val === undefined || maxVal <= 0) return "";
     const blocks = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-    const slots = 6;
+    const slots = 5;
     const scaled = Math.max(0.4, (val / maxVal) * slots);
     const full = Math.floor(scaled);
     const frac = scaled - full;
@@ -98,9 +99,9 @@
       d && d.found ? d.steps : 0
     );
     document.getElementById("cmpBfsBar").textContent =
-      b && b.found ? makeMiniBar(b.steps, maxSteps) : "·";
+      b && b.found ? makeMiniBar(b.steps, maxSteps) : "";
     document.getElementById("cmpDfsBar").textContent =
-      d && d.found ? makeMiniBar(d.steps, maxSteps) : "·";
+      d && d.found ? makeMiniBar(d.steps, maxSteps) : "";
   }
 
   function resetCompareTable() {
@@ -131,16 +132,15 @@
     document.getElementById("lblTeleport").textContent = lp.teleportCharges ?? 0;
     document.getElementById("stOnline").textContent = state.onlineStatus || "单机模式";
 
-    // 顶栏迷雾开关样式
     const btnFog = document.getElementById("btnToggleFog");
     btnFog.textContent = `[ 迷雾: ${state.fogOfWar ? "开" : "关"} ]`;
     btnFog.classList.toggle("fog-on", !!state.fogOfWar);
 
-    // Vim 底栏模式色块 & 网络状态圆点
+    // Vim 底栏模式块 & 状态方块字符
     const modePill = document.getElementById("stModePill");
     const netDot = document.getElementById("stNetDot");
     modePill.classList.remove("online", "fog");
-    netDot.className = "net-dot";
+    netDot.className = "net-glyph";
 
     if (state.mode === "online_racing") {
       modePill.textContent = "ONLINE";
@@ -163,10 +163,10 @@
       netDot.classList.add("idle");
     }
     if ((state.onlineStatus || "").includes("中断") || (state.onlineStatus || "").includes("错误")) {
-      netDot.className = "net-dot error";
+      netDot.className = "net-glyph error";
     }
 
-    // 视野迷雾开启时严格禁用自动寻路演示并清除回放
+    // 视野迷雾开启时严格禁用自动寻路
     const btnBfs = document.getElementById("btnBFS");
     const btnDfs = document.getElementById("btnDFS");
     const fogHint = document.getElementById("fogDisableHint");
@@ -185,7 +185,6 @@
       fogHint.classList.add("hidden");
     }
 
-    // 对手进度
     const oppWrap = document.getElementById("stOpponentWrap");
     if (state.hasRemotePlayer && state.remotePlayer) {
       oppWrap.classList.remove("hidden");
@@ -195,13 +194,13 @@
       oppWrap.classList.add("hidden");
     }
 
-    // 单机到达终点结算弹窗（所有动态文本转义防 XSS）
+    // 单机到达终点弹窗（XSS 转义）
     const esc = Dialogs.escapeHtml;
     if (triggerDialogs && activeView === "game" && state.mode === "single" && lp.finished && !lastShownFinished) {
       lastShownFinished = true;
       const unlockedHtml =
         state.unlockedLevels && state.unlockedLevels.length
-          ? `<p style="color:#34d399;">已解锁子关卡：<strong>${esc(state.unlockedLevels.join(", "))}</strong></p>`
+          ? `<p style="color:#4ade80;">已解锁子关卡：<strong>${esc(state.unlockedLevels.join(", "))}</strong></p>`
           : "";
       Dialogs.showInfo(
         "已到达终点",
@@ -215,7 +214,7 @@
     }
     if (!lp.finished) lastShownFinished = false;
 
-    // 联机权威判胜结算弹窗
+    // 联机权威判胜弹窗
     if (triggerDialogs && activeView === "game" && state.mode === "online_finished" && !lastShownOnlineFinished) {
       lastShownOnlineFinished = true;
       const iWon = state.onlineWinnerId === lp.id;
@@ -243,7 +242,7 @@
     const res = await ApiBridge.teleport();
     if (res && res.state) applyState(res.state);
     if (res && res.ok) {
-      FXEngine.ParticleFX.burstElement(sourceEl || document.getElementById("btnTeleport"), "#facc15", 10);
+      FXEngine.ParticleFX.burstElement(sourceEl || document.getElementById("btnTeleport"), "#facc15");
     }
     if (res && res.message) {
       document.getElementById("eventBanner").textContent = res.message;
@@ -264,8 +263,7 @@
       return;
     }
 
-    // 低频关键操作：克制粒子反馈
-    FXEngine.ParticleFX.burstElement(btnEl, algo === "BFS" ? "#22d3ee" : "#f59e0b", 10);
+    FXEngine.ParticleFX.burstElement(btnEl, algo === "BFS" ? "#38bdf8" : "#86efac");
 
     compareMetrics[algo] = {
       found: !!data.found,
@@ -280,13 +278,13 @@
     }
     panel.startReplay(data);
     document.getElementById("eventBanner").textContent =
-      `[${algo}] 正在播放${algo === "BFS" ? "海浪" : "藤蔓"}寻路：访问 ${data.visitedCount} 格，路径 ${data.pathSteps} 步（C++ 耗时 ${Number(data.elapsedMs).toFixed(2)}ms）`;
+      `[${algo}] 正在回放寻路：访问 ${data.visitedCount} 格，路径 ${data.pathSteps} 步（核心耗时 ${Number(data.elapsedMs).toFixed(2)}ms）`;
   }
 
   async function openLevelTreeModal() {
     const tree = await ApiBridge.getLevelTree();
     LevelTreeUI.render(tree, document.getElementById("levelTreeContainer"), async (levelId, cardEl) => {
-      FXEngine.ParticleFX.burstElement(cardEl, "#34d399", 10);
+      FXEngine.ParticleFX.burstElement(cardEl, "#39ff14");
       panel.clearReplay();
       resetCompareTable();
       const res = await ApiBridge.loadLevel(levelId);
@@ -317,17 +315,17 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 起始页菜单交互
+  // 起始页纯键盘菜单（不绑定鼠标事件）
   // ---------------------------------------------------------------------------
   const startItems = Array.from(document.querySelectorAll(".start-item"));
 
   function setStartFocus(idx) {
     startFocusIdx = (idx + startItems.length) % startItems.length;
-    startItems.forEach((btn, i) => btn.classList.toggle("active", i === startFocusIdx));
+    startItems.forEach((el, i) => el.classList.toggle("active", i === startFocusIdx));
   }
 
-  function triggerStartAction(action, btnEl) {
-    if (btnEl) FXEngine.ParticleFX.burstElement(btnEl, "#22d3ee", 10);
+  function triggerStartAction(action, itemEl) {
+    if (itemEl) FXEngine.ParticleFX.burstElement(itemEl, "#38bdf8");
     if (action === "levels") {
       openLevelTreeModal();
     } else if (action === "online") {
@@ -336,23 +334,15 @@
       openRankModal();
     } else if (action === "custom") {
       Dialogs.open("modalGenerator");
+    } else if (action === "quick") {
+      switchView("game", () => {
+        if (currentState) applyState(currentState, false);
+      });
     }
   }
 
-  startItems.forEach((btn, idx) => {
-    btn.addEventListener("mouseenter", () => setStartFocus(idx));
-    btn.addEventListener("click", () => triggerStartAction(btn.getAttribute("data-action"), btn));
-  });
-
-  document.getElementById("btnQuickEnter").addEventListener("click", (e) => {
-    FXEngine.ParticleFX.burstElement(e.currentTarget, "#34d399", 10);
-    switchView("game", () => {
-      if (currentState) applyState(currentState, false);
-    });
-  });
-
   // ---------------------------------------------------------------------------
-  // 关卡页顶栏、下拉菜单、图例浮层、折叠方向键
+  // 关卡页鼠标 + 键盘操作绑定
   // ---------------------------------------------------------------------------
   document.getElementById("btnBackToStart").addEventListener("click", () => {
     switchView("start");
@@ -379,7 +369,7 @@
 
   function setLegendVisible(show) {
     legendPopover.classList.toggle("hidden", !show);
-    btnExpandLegend.textContent = show ? "收起图例 ▾" : "全部 12 项 ▴";
+    btnExpandLegend.textContent = show ? "[收起图例 ▾]" : "[全部 12 项 ▴]";
   }
 
   legendBarWrap.addEventListener("mouseenter", () => {
@@ -404,24 +394,22 @@
       : "▾ 收起鼠标方向键（等价 WASD）";
   });
 
-  // ---------------------------------------------------------------------------
-  // 回放状态、寻路与各类业务按钮绑定
-  // ---------------------------------------------------------------------------
+  // 回放控制联动
   panel.onReplayStateChange = (status, paused) => {
     const btnToggle = document.getElementById("btnReplayToggle");
     const btnStop = document.getElementById("btnReplayStop");
     if (status === "idle") {
       btnToggle.disabled = true;
       btnStop.disabled = true;
-      btnToggle.textContent = "暂停";
+      btnToggle.textContent = "[ 暂停 ]";
     } else if (status === "running") {
       btnToggle.disabled = false;
       btnStop.disabled = false;
-      btnToggle.textContent = paused ? "继续" : "暂停";
+      btnToggle.textContent = paused ? "[ 继续 ]" : "[ 暂停 ]";
     } else if (status === "done") {
       btnToggle.disabled = true;
       btnStop.disabled = false;
-      btnToggle.textContent = "完成";
+      btnToggle.textContent = "[ 完成 ]";
     }
   };
 
@@ -469,7 +457,7 @@
   document.getElementById("btnOnlineQuick").addEventListener("click", openOnlineModal);
   document.getElementById("btnOpenGenerator").addEventListener("click", () => Dialogs.open("modalGenerator"));
 
-  // 随机迷宫生成（支持手动填写种子，留空默认使用当前时间）
+  // 随机迷宫生成
   document.getElementById("btnDoGenerate").addEventListener("click", async (e) => {
     const btnEl = e.currentTarget;
     const algo = document.getElementById("selGenAlgo").value;
@@ -482,7 +470,7 @@
       Dialogs.showInfo("生成失败", `<p>${Dialogs.escapeHtml(res.message)}</p>`);
       return;
     }
-    FXEngine.ParticleFX.burstElement(btnEl, "#22d3ee", 10);
+    FXEngine.ParticleFX.burstElement(btnEl, "#38bdf8");
     panel.clearReplay();
     resetCompareTable();
     Dialogs.close("modalGenerator");
@@ -495,7 +483,7 @@
     }
   });
 
-  // 导入文本迷宫文件（.txt）
+  // 导入文本地图 (.txt)
   const fileInput = document.getElementById("fileImportMap");
   function triggerImportPicker() {
     mapDropdownMenu.classList.add("hidden");
@@ -533,7 +521,7 @@
     }
   });
 
-  // 导出当前迷宫为 .txt 下载
+  // 导出文本地图 (.txt)
   document.getElementById("btnExportMap").addEventListener("click", async () => {
     mapDropdownMenu.classList.add("hidden");
     const res = await ApiBridge.exportMap();
@@ -553,7 +541,7 @@
     document.getElementById("eventBanner").textContent = `已导出文本地图：${a.download}`;
   });
 
-  // 保存至服务端 maps/ 目录
+  // 保存至 maps/
   document.getElementById("btnSaveMap").addEventListener("click", async () => {
     mapDropdownMenu.classList.add("hidden");
     const name = prompt("请输入文件名（仅英文字母/数字/下划线，自动附加 .txt）：", "custom_maze");
@@ -565,7 +553,7 @@
     }
   });
 
-  // 联机连接 / 断线重连 / 退出
+  // 联机连接 / 重连 / 退出
   document.getElementById("btnDoConnect").addEventListener("click", async (e) => {
     const btnEl = e.currentTarget;
     const host = document.getElementById("inpSrvHost").value.trim() || "127.0.0.1";
@@ -576,7 +564,7 @@
       Dialogs.showInfo("联机失败", `<p>${Dialogs.escapeHtml(res.message)}</p>`);
       return;
     }
-    FXEngine.ParticleFX.burstElement(btnEl, "#a78bfa", 10);
+    FXEngine.ParticleFX.burstElement(btnEl, "#a78bfa");
     panel.clearReplay();
     Dialogs.close("modalOnline");
     if (res && res.state) {
@@ -598,7 +586,7 @@
       Dialogs.showInfo("重连失败", `<p>${Dialogs.escapeHtml(res.message)}</p>`);
       return;
     }
-    FXEngine.ParticleFX.burstElement(btnEl, "#22d3ee", 10);
+    FXEngine.ParticleFX.burstElement(btnEl, "#38bdf8");
     Dialogs.close("modalOnline");
     if (res && res.state) {
       if (activeView === "start") {
@@ -621,14 +609,14 @@
       "操作与数据结构说明",
       `<p><strong>移动与道具</strong>：<code>WASD</code> / 方向键与折叠面板方向键等价；拾取 <code>✦</code>（<code>I</code>）后按 <code>SPACE</code> 沿朝向跨 2 格瞬移。</p>
        <p><strong>文本导入/导出</strong>：通过顶栏 <code>[ 地图 ▾ ]</code> 导入或导出 <code>.txt</code>（<code>#</code> 墙、空格 通路、<code>S</code> 起点、<code>E</code> 终点，及可选 <code>T/P/I</code>）。</p>
-       <p><strong>随机数种子</strong>：进入关卡默认以开启时间为种子生成，可在“随机生成”中手动填写种子精确复现；通关后种子同步写入 Top10 排行榜。</p>
-       <p><strong>BFS 海浪 vs DFS 藤蔓</strong>：BFS（队列）必得最短路径；DFS（显式栈）对比展示路径长度与访问量。对比表耗时为 C++17 核心纯计算耗时；视野迷雾开启时自动寻路禁用。</p>
+       <p><strong>随机数种子</strong>：进入关卡默认以开启时间为种子生成，可在“随机生成”中手动填写种子复现；种子会同步记录至 Top10 排行榜。</p>
+       <p><strong>BFS vs DFS 寻路</strong>：BFS（队列）求最短路径，已探索格呈淡蓝色；DFS（显式栈）活枝呈淡绿色、回溯已过分支呈褐色；最终路径统一高亮荧光绿。对比表耗时为 C++17 核心纯计算耗时；视野迷雾开启时自动寻路禁用。</p>
        <p><strong>联机对战</strong>：先启动 <code>maze_server.exe</code>，两端连接同端口同步竞速，支持 30 秒断线重连与服务端权威判胜。</p>`
     );
   });
 
   // ---------------------------------------------------------------------------
-  // 全局键盘快捷键（区分弹窗、起始页与关卡页）
+  // 全局键盘快捷键（起始页纯键盘导航 + 关卡页移动与控制）
   // ---------------------------------------------------------------------------
   window.addEventListener("keydown", (e) => {
     if (e.code === "Escape") {
@@ -659,18 +647,17 @@
         setStartFocus(startFocusIdx - 1);
       } else if (e.code === "Enter") {
         e.preventDefault();
-        const btn = startItems[startFocusIdx];
-        if (btn) triggerStartAction(btn.getAttribute("data-action"), btn);
-      } else if (["Digit1", "Digit2", "Digit3", "Digit4"].includes(e.code)) {
+        const el = startItems[startFocusIdx];
+        if (el) triggerStartAction(el.getAttribute("data-action"), el);
+      } else if (["Digit1", "Digit2", "Digit3", "Digit4", "Digit5"].includes(e.code)) {
         const idx = Number(e.code.slice(-1)) - 1;
         setStartFocus(idx);
-        const btn = startItems[idx];
-        if (btn) triggerStartAction(btn.getAttribute("data-action"), btn);
+        const el = startItems[idx];
+        if (el) triggerStartAction(el.getAttribute("data-action"), el);
       }
       return;
     }
 
-    // 关卡页移动与 SPACE 瞬移
     const keyMap = {
       ArrowUp: "up",
       KeyW: "up",
@@ -691,10 +678,13 @@
   });
 
   // ---------------------------------------------------------------------------
-  // 初始化启动：默认停留在独立起始页，并后台预取初始状态
+  // 初始化启动
   // ---------------------------------------------------------------------------
   async function init() {
-    document.getElementById("lblBridgeMode").textContent = ApiBridge.isMock ? "MOCK (OFFLINE)" : "LIVE (127.0.0.1)";
+    FXEngine.renderDiscreteAsciiLogo(document.getElementById("asciiLogo"));
+    document.getElementById("lblBridgeMode").textContent = ApiBridge.isMock
+      ? "MOCK"
+      : "LIVE 127.0.0.1";
     FXEngine.AmbientBgFX.start();
 
     try {

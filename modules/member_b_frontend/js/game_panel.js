@@ -1,11 +1,11 @@
 /**
- * 成员 B：现代类命令行迷宫画布与寻路可视化引擎（GamePanel）
+ * 成员 B：纯 2D 命令行终端风格迷宫画布引擎（GamePanel）
  *
- * - BFS「海浪」效果：密度渐变块字符（█ → ▓ → ▒ → ░ → ·）表现浪尖与退潮 + 轻盈粒子，
- *   结束后淡出并高亮最终最短路径。
- * - DFS「藤蔓」效果：重线制表符（━ ┃ ┏ ┓ ┗ ┛ ┣ ┫ ┳ ┻ ╋）表现粗壮连枝，前沿带闪烁芽点，
- *   回溯死胡同时整条死枝变暗并飘散少量碎屑粒子，最后重新点亮最终路径。
- * - 性能兜底：当帧间隔 <= 40ms 时自动关闭/缩减画布粒子，确保高速回放丝滑流畅。
+ * 严格遵循纯 2D 终端单元格渲染规范（零圆角、零阴影、零伪 3D）：
+ *   - BFS：前沿使用占满整格的正方形块，已搜索区域整格涂成淡蓝色，前沿触发预设浪花像素粒子
+ *   - DFS：活跃路径使用淡绿色重线制表符（━┃┏┓┗┛┣┫┳┻╋），搜索过/回溯部分转为褐色并触发预设碎屑粒子
+ *   - 最终路径：统一高亮荧光绿（#39ff14）重线制表符
+ *   - 所有粒子均查表播放 FXEngine.PRESET_PATHS 静态帧路径，零实时物理计算；帧间隔 <= 40ms 自动关闭粒子
  */
 class GamePanel {
   constructor(canvas) {
@@ -14,7 +14,7 @@ class GamePanel {
     this.state = null;
     this.cellSize = 24;
 
-    // 寻路回放核心状态
+    // 寻路回放状态
     this.replayData = null;
     this.replayAlgo = "BFS";
     this.replayPhase = "idle"; // idle | search | path | done
@@ -25,18 +25,17 @@ class GamePanel {
     this.frameIntervalMs = 60;
     this.onReplayStateChange = null;
 
-    // 搜索可视化数据结构（完全由真实 steps 重建）
-    this.visitedTick = new Map(); // "r,c" -> 访问帧号
+    // 搜索过程结构
+    this.visitedTick = new Map(); // "r,c" -> tick
     this.frontierSet = new Set(); // "r,c"
     this.parentMap = new Map();   // "r,c" -> "pr,pc"
-    this.vineMask = new Map();    // "r,c" -> 4-bit 重线制表符方向掩码
-    this.witheredSet = new Set(); // DFS 死胡同枯萎枝干
-    this.activeBud = null;        // DFS 当前闪烁芽点 [r, c]
-    this.finalPathPoints = [];    // 最终高亮路径序列
-    this.fadeFactor = 1.0;        // 搜索结束后背景浪痕/枯藤淡出系数
+    this.vineMask = new Map();    // "r,c" -> 4-bit 重线制表符掩码
+    this.brownSet = new Set();    // DFS 已搜索/回溯转褐的节点
+    this.activeHead = null;       // DFS 当前前沿节点 [r, c]
+    this.finalPathPoints = [];    // 最终高亮路径（荧光绿）
 
-    // 画布内微粒子（浪尖水沫 / 死胡同碎屑）
-    this.localParticles = [];
+    // 画布内预设粒子动画实例（仅存 {x, y, presetKey, color, frame, subTick}，零实时计算）
+    this.presetBursts = [];
     this.fxRafId = null;
   }
 
@@ -53,7 +52,8 @@ class GamePanel {
   setFrameInterval(ms) {
     this.frameIntervalMs = Math.max(30, Math.min(150, ms));
     if (this.isLowParticleMode()) {
-      this.localParticles = [];
+      this.presetBursts = [];
+      this._stopFxLoop();
     }
     if (this.replayTimer && !this.replayPaused) {
       this._startTimer();
@@ -67,16 +67,15 @@ class GamePanel {
     this.frontierSet.clear();
     this.parentMap.clear();
     this.vineMask.clear();
-    this.witheredSet.clear();
-    this.activeBud = null;
+    this.brownSet.clear();
+    this.activeHead = null;
     this.finalPathPoints = [];
-    this.localParticles = [];
+    this.presetBursts = [];
     this.replayData = null;
     this.replayPhase = "idle";
     this.replayIndex = 0;
     this.replayTick = 0;
     this.replayPaused = false;
-    this.fadeFactor = 1.0;
     if (this.onReplayStateChange) this.onReplayStateChange("idle", false);
     this.paint();
   }
@@ -89,7 +88,6 @@ class GamePanel {
     this.replayIndex = 0;
     this.replayTick = 0;
     this.replayPaused = false;
-    this.fadeFactor = 1.0;
     if (this.onReplayStateChange) this.onReplayStateChange("running", false);
     this._startTimer();
   }
@@ -119,45 +117,38 @@ class GamePanel {
     this.replayTimer = setInterval(() => this._tickReplay(), this.frameIntervalMs);
   }
 
-  _spawnCellParticles(row, col, color, glyphs, count, vyBias = -0.3) {
-    if (this.isLowParticleMode() || this.localParticles.length > 48) return;
+  _spawnPresetBurst(row, col, presetKey, color) {
+    if (this.isLowParticleMode() || this.presetBursts.length >= 24) return;
     const cs = this.cellSize;
-    const cx = col * cs + cs / 2;
-    const cy = row * cs + cs / 2;
-    for (let i = 0; i < count; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 0.5 + Math.random() * 1.3;
-      this.localParticles.push({
-        x: cx + (Math.random() - 0.5) * cs * 0.4,
-        y: cy + (Math.random() - 0.5) * cs * 0.4,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd + vyBias,
-        life: 1.0,
-        decay: 0.055 + Math.random() * 0.03,
-        color,
-        glyph: glyphs[i % glyphs.length],
-      });
-    }
+    this.presetBursts.push({
+      x: col * cs + cs / 2,
+      y: row * cs + cs / 2,
+      presetKey,
+      color,
+      frame: 0,
+      subTick: 0,
+    });
     this._ensureFxLoop();
   }
 
   _ensureFxLoop() {
     if (this.fxRafId) return;
     const step = () => {
-      for (let i = this.localParticles.length - 1; i >= 0; i--) {
-        const p = this.localParticles[i];
-        p.x += p.vx;
-        p.y += p.vy;
-        p.vx *= 0.94;
-        p.vy = p.vy * 0.94 + 0.03;
-        p.life -= p.decay;
-        if (p.life <= 0) this.localParticles.splice(i, 1);
+      for (let i = this.presetBursts.length - 1; i >= 0; i--) {
+        const b = this.presetBursts[i];
+        const tracks = FXEngine.PRESET_PATHS[b.presetKey];
+        const maxFrames = tracks ? tracks[0].length : 0;
+        b.subTick++;
+        if (b.subTick >= 3) {
+          b.subTick = 0;
+          b.frame++;
+        }
+        if (b.frame >= maxFrames) {
+          this.presetBursts.splice(i, 1);
+        }
       }
       this.paint();
-      const keepAlive =
-        this.localParticles.length > 0 ||
-        (this.replayAlgo === "DFS" && this.replayPhase === "search" && !this.replayPaused && this.activeBud);
-      if (keepAlive) {
+      if (this.presetBursts.length > 0) {
         this.fxRafId = requestAnimationFrame(step);
       } else {
         this.fxRafId = null;
@@ -173,9 +164,8 @@ class GamePanel {
     }
   }
 
-  // DFS 标记死胡同节点回溯枯萎（向上回溯直到遇到仍有未访问分支的岔路口）
-  _markDeadEndBranch(deadKey, nextKey) {
-    // 计算 nextKey 的所有祖先，避免误伤主干
+  // DFS 回溯时将死胡同分支由淡绿转为褐色，并在转色瞬间触发预设碎屑粒子
+  _turnBranchBrown(deadKey, nextKey) {
     const liveAncestors = new Set();
     let cur = nextKey;
     let guard = 0;
@@ -185,13 +175,14 @@ class GamePanel {
     }
 
     let k = deadKey;
-    let steps = 0;
-    while (k && !liveAncestors.has(k) && steps++ < 40) {
-      if (!this.witheredSet.has(k)) {
-        this.witheredSet.add(k);
-        if (steps <= 2) {
+    let count = 0;
+    while (k && !liveAncestors.has(k) && count++ < 48) {
+      if (!this.brownSet.has(k)) {
+        this.brownSet.add(k);
+        // 每条转褐枝干仅在前 2 个节点触发预设粒子，克制不杂乱
+        if (count <= 2) {
           const [rr, cc] = k.split(",").map(Number);
-          this._spawnCellParticles(rr, cc, "#94a3b8", ["·", "'", ","], 2, 0.35);
+          this._spawnPresetBurst(rr, cc, "dfsShed", "#a86532");
         }
       }
       k = this.parentMap.get(k);
@@ -220,24 +211,22 @@ class GamePanel {
         this.visitedTick.set(ck, this.replayTick);
 
         if (this.replayAlgo === "DFS") {
-          this.activeBud = [cr, cc];
+          this.activeHead = [cr, cc];
           const pk = this.parentMap.get(ck);
           if (pk) {
             const [pr, pc] = pk.split(",").map(Number);
             this.vineMask.set(pk, (this.vineMask.get(pk) || 0) | FXEngine.dirBit(pr, pc, cr, cc));
             this.vineMask.set(ck, (this.vineMask.get(ck) || 0) | FXEngine.dirBit(cr, cc, pr, pc));
           }
-          // 若当前点为死胡同（无新探索邻接）或发生回溯跳转，则标记枯萎并飘碎屑
           const nextKey = nextSt ? `${nextSt.c[0]},${nextSt.c[1]}` : null;
           if (st.f.length === 0 && nextKey) {
-            this._markDeadEndBranch(ck, nextKey);
+            this._turnBranchBrown(ck, nextKey);
           }
-          this._ensureFxLoop();
         } else {
-          // BFS 浪尖偶发轻盈像素水沫
-          if (st.f.length > 0 && (this.replayIndex % 4 === 0)) {
+          // BFS 前沿少量预设浪花粒子
+          if (st.f.length > 0 && this.replayIndex % 5 === 0) {
             const [fr, fc] = st.f[0];
-            this._spawnCellParticles(fr, fc, "#67e8f9", ["·", "▫"], 2, -0.35);
+            this._spawnPresetBurst(fr, fc, "bfsSpray", "#7dd3fc");
           }
         }
 
@@ -253,7 +242,13 @@ class GamePanel {
       }
 
       if (this.replayIndex >= steps.length) {
-        this.activeBud = null;
+        this.activeHead = null;
+        // DFS 搜索完成后，未入选的已探索分支统一呈现褐色底纹，随后最终路径点亮荧光绿
+        if (this.replayAlgo === "DFS") {
+          for (const k of this.visitedTick.keys()) {
+            this.brownSet.add(k);
+          }
+        }
         this.replayPhase = this.replayData.found ? "path" : "done";
         this.replayIndex = 0;
         if (this.replayPhase === "done") {
@@ -262,15 +257,12 @@ class GamePanel {
         }
       }
     } else if (this.replayPhase === "path") {
-      // 柔和淡出浪痕/搜索底纹，逐格点亮最终路径
-      this.fadeFactor = Math.max(0.28, this.fadeFactor - 0.08);
       const path = this.replayData.path || [];
       const pathBatch = path.length > 80 ? 2 : 1;
       for (let b = 0; b < pathBatch && this.replayIndex < path.length; b++) {
         this.finalPathPoints.push(path[this.replayIndex++]);
       }
       if (this.replayIndex >= path.length) {
-        this.fadeFactor = 0.25;
         this.replayPhase = "done";
         this._stopTimer();
         if (this.onReplayStateChange) this.onReplayStateChange("done", false);
@@ -307,14 +299,14 @@ class GamePanel {
     const grid = this.state.grid;
     const fogOn = !!this.state.fogOfWar && Array.isArray(this.state.fog) && this.state.fog.length === rows;
 
-    // 1. 中性深灰底板
-    ctx.fillStyle = "#15171c";
+    // 1. 纯 2D 中性深灰底板
+    ctx.fillStyle = "#14161b";
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
 
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
 
-    // 2. 绘制迷宫基础地形 + BFS 海浪 / DFS 藤蔓 + 特殊机制格
+    // 2. 逐格绘制终端网格（每格严格单一背景色 + 单一等宽字符）
     for (let r = 0; r < rows; r++) {
       const rowStr = grid[r];
       for (let c = 0; c < cols; c++) {
@@ -324,7 +316,7 @@ class GamePanel {
         const cy = y + cs / 2;
         const ch = rowStr[c];
 
-        // 视野迷雾：0=未探索全暗
+        // 视野迷雾：0 = 未探索纯黑暗格
         if (fogOn && this.state.fog[r][c] === 0) {
           ctx.fillStyle = "#0b0c0f";
           ctx.fillRect(x, y, cs, cs);
@@ -332,258 +324,207 @@ class GamePanel {
         }
 
         if (ch === "#") {
-          // 中性深灰砖块墙体（现代 CLI 砖块质感）
-          ctx.fillStyle = "#262a34";
-          ctx.fillRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
-          ctx.fillStyle = "#313643";
-          ctx.fillRect(x + 1, y + 1, cs - 2, 2);
-          ctx.strokeStyle = "#1a1d24";
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
+          // 纯 2D 终端墙体：无高光边、无阴影、纯色方块
+          ctx.fillStyle = "#2b303b";
+          ctx.fillRect(x, y, cs, cs);
           continue;
         }
 
-        // 通路底格 + 极淡等宽点阵
-        ctx.fillStyle = "#15171c";
+        // 通路纯色底格
+        ctx.fillStyle = "#14161b";
         ctx.fillRect(x, y, cs, cs);
-        ctx.fillStyle = "rgba(111, 119, 135, 0.16)";
-        ctx.fillRect(cx - 0.75, cy - 0.75, 1.5, 1.5);
 
-        // 搜索过程叠加层（迷雾关闭时才会出现）
+        // 搜索过程绘制（仅迷雾关闭时显示）
         const key = `${r},${c}`;
         if (!fogOn && this.replayPhase !== "idle") {
           if (this.replayAlgo === "BFS") {
-            this._drawBfsWaveCell(x, y, cx, cy, cs, key);
+            this._drawBfsCell(x, y, cx, cy, cs, key);
           } else {
-            this._drawDfsVineCell(x, y, cx, cy, cs, key);
+            this._drawDfsCell(x, y, cx, cy, cs, key);
           }
         }
 
-        // 特殊格符号渲染
+        // 特殊机制格与起终点（纯 2D 终端反色/单色字符格）
         if (ch === "S") {
-          this._drawGlyphBadge(x, y, cx, cy, cs, "rgba(74, 222, 128, 0.18)", "#4ade80", "S");
+          this._drawTermCell(x, y, cx, cy, cs, "#153322", "#4ade80", "S");
         } else if (ch === "E") {
-          this._drawGlyphBadge(x, y, cx, cy, cs, "rgba(248, 113, 113, 0.2)", "#f87171", "E");
+          this._drawTermCell(x, y, cx, cy, cs, "#381a1e", "#f87171", "E");
         } else if (ch === "T") {
-          this._drawGlyphBadge(x, y, cx, cy, cs, "rgba(251, 146, 60, 0.16)", "#fb923c", "▲");
+          this._drawTermCell(x, y, cx, cy, cs, "#342012", "#fb923c", "▲");
         } else if (ch === "P") {
-          ctx.save();
-          ctx.fillStyle = "rgba(192, 132, 252, 0.16)";
-          ctx.fillRect(x + 2, y + 2, cs - 4, cs - 4);
-          ctx.fillStyle = "#c084fc";
-          ctx.font = `700 ${Math.floor(cs * 0.66)}px Consolas, monospace`;
-          ctx.fillText("◎", cx, cy + 0.5);
-          ctx.restore();
+          this._drawTermCell(x, y, cx, cy, cs, "#291a38", "#c084fc", "◎");
         } else if (ch === "I") {
-          this._drawGlyphBadge(x, y, cx, cy, cs, "rgba(250, 204, 21, 0.16)", "#facc15", "✦");
+          this._drawTermCell(x, y, cx, cy, cs, "#302914", "#facc15", "✦");
         }
 
-        // 已探索但超出当前视野半径的半暗遮罩
+        // 已探索但不在当前视野半径内：半暗纯色遮罩
         if (fogOn && this.state.fog[r][c] === 1) {
-          ctx.fillStyle = "rgba(11, 12, 15, 0.62)";
+          ctx.fillStyle = "rgba(11, 12, 15, 0.64)";
           ctx.fillRect(x, y, cs, cs);
         }
       }
     }
 
-    // 3. 最终路径高亮（重线能量轨 + 清晰连接符）
+    // 3. 最终路径高亮：荧光绿（#39ff14）重线制表符
     if (!fogOn && this.finalPathPoints.length > 0) {
       this._drawFinalPath(cs);
     }
 
-    // 4. 绘制对手角色（非迷雾或在当前视野内）
+    // 4. 对手角色（纯 2D 终端单元，无圆形与阴影）
     if (this.state.hasRemotePlayer && this.state.remotePlayer) {
       const rp = this.state.remotePlayer;
       const visible = !fogOn || (this.state.fog[rp.row] && this.state.fog[rp.row][rp.col] === 2);
       if (visible) {
-        this._drawActor(rp.row, rp.col, cs, "#fb7185", "rgba(251, 113, 133, 0.24)", "◈", 0, 0);
+        this._drawActor(rp.row, rp.col, cs, "#3d1823", "#fb7185", "◈", 0, 0);
       }
     }
 
-    // 5. 绘制本方角色（带微弱朝向指示）
+    // 5. 本方角色（纯 2D 终端单元 + 边沿 2px 朝向指示条）
     if (this.state.localPlayer) {
       const lp = this.state.localPlayer;
       this._drawActor(
         lp.row,
         lp.col,
         cs,
+        "#12354a",
         "#38bdf8",
-        "rgba(56, 189, 248, 0.24)",
         "@",
         lp.facingDr || 0,
         lp.facingDc || 0
       );
     }
 
-    // 6. 画布内微粒子渲染（浪尖水沫 / 枯枝碎屑）
-    if (this.localParticles.length > 0) {
-      ctx.save();
-      ctx.font = `700 ${Math.max(9, Math.floor(cs * 0.44))}px Consolas, monospace`;
-      for (const p of this.localParticles) {
-        ctx.globalAlpha = Math.max(0, p.life);
-        ctx.fillStyle = p.color;
-        ctx.fillText(p.glyph, p.x, p.y);
+    // 6. 预设像素粒子（纯查表绘制，零实时物理计算）
+    if (this.presetBursts.length > 0) {
+      for (const b of this.presetBursts) {
+        const tracks = FXEngine.PRESET_PATHS[b.presetKey];
+        if (!tracks || b.frame >= tracks[0].length) continue;
+        ctx.fillStyle = b.color;
+        for (let k = 0; k < tracks.length; k++) {
+          const [dx, dy, sz, alpha] = tracks[k][b.frame];
+          ctx.globalAlpha = alpha;
+          ctx.fillRect(Math.round(b.x + dx), Math.round(b.y + dy), sz, sz);
+        }
       }
-      ctx.restore();
+      ctx.globalAlpha = 1;
     }
   }
 
-  // BFS「海浪」单元格渲染：█ → ▓ → ▒ → ░ → ·
-  _drawBfsWaveCell(x, y, cx, cy, cs, key) {
+  // BFS：占满整格的正方形前沿块 + 整格涂淡蓝色（#1c384e）
+  _drawBfsCell(x, y, cx, cy, cs, key) {
     const ctx = this.ctx;
-    const f = this.fadeFactor;
+    // 前沿浪尖：占满整格的正方形纯色块
     if (this.frontierSet.has(key) && this.replayPhase === "search") {
-      ctx.fillStyle = `rgba(34, 211, 238, ${0.22 * f})`;
-      ctx.fillRect(x + 1, y + 1, cs - 2, cs - 2);
-      ctx.fillStyle = `rgba(165, 243, 252, ${0.95 * f})`;
-      ctx.font = `700 ${Math.floor(cs * 0.7)}px Consolas, monospace`;
-      ctx.fillText("█", cx, cy);
+      ctx.fillStyle = "#38bdf8";
+      ctx.fillRect(x, y, cs, cs);
       return;
     }
 
     const vTick = this.visitedTick.get(key);
     if (vTick === undefined) return;
 
-    const age = this.replayTick - vTick;
-    let glyph = "·";
-    let color = `rgba(56, 189, 248, ${0.32 * f})`;
-    if (age <= 1) {
-      glyph = "█";
-      color = `rgba(34, 211, 238, ${0.88 * f})`;
-    } else if (age <= 4) {
-      glyph = "▓";
-      color = `rgba(14, 165, 233, ${0.72 * f})`;
-    } else if (age <= 8) {
-      glyph = "▒";
-      color = `rgba(56, 189, 248, ${0.52 * f})`;
-    } else if (age <= 13) {
-      glyph = "░";
-      color = `rgba(56, 189, 248, ${0.36 * f})`;
-    }
+    // 搜索过的地方整格涂成淡蓝色（而非仅中心点）
+    ctx.fillStyle = "#1c384e";
+    ctx.fillRect(x, y, cs, cs);
 
-    ctx.fillStyle = color;
-    ctx.font = `700 ${Math.floor(cs * 0.7)}px Consolas, monospace`;
-    ctx.fillText(glyph, cx, cy);
+    // 刚被探索的前 6 帧叠加占满整格的离散密度退潮块字符（█ -> ▓ -> ▒）
+    if (this.replayPhase === "search") {
+      const age = this.replayTick - vTick;
+      if (age <= 1) {
+        ctx.fillStyle = "#22d3ee";
+        ctx.fillRect(x, y, cs, cs);
+      } else if (age <= 4) {
+        ctx.fillStyle = "#2a6f91";
+        ctx.font = `700 ${Math.floor(cs * 0.95)}px Consolas, monospace`;
+        ctx.fillText("▓", cx, cy);
+      } else if (age <= 7) {
+        ctx.fillStyle = "#235470";
+        ctx.font = `700 ${Math.floor(cs * 0.95)}px Consolas, monospace`;
+        ctx.fillText("▒", cx, cy);
+      }
+    }
   }
 
-  // DFS「藤蔓」单元格渲染：重线制表符 ━┃┏┓┗┛┣┫┳┻╋ + 闪烁芽点 + 枯萎死枝
-  _drawDfsVineCell(x, y, cx, cy, cs, key) {
+  // DFS：淡绿色重线制表符 + 搜索过/回溯部分改为褐色（#a86532）
+  _drawDfsCell(x, y, cx, cy, cs, key) {
     const ctx = this.ctx;
-    const f = this.fadeFactor;
-    const isVisited = this.visitedTick.has(key);
-
-    if (!isVisited) {
-      if (this.frontierSet.has(key) && this.replayPhase === "search") {
-        ctx.fillStyle = "rgba(245, 158, 11, 0.34)";
-        ctx.font = `700 ${Math.floor(cs * 0.5)}px Consolas, monospace`;
-        ctx.fillText("▫", cx, cy);
-      }
-      return;
-    }
+    if (!this.visitedTick.has(key)) return;
 
     const mask = this.vineMask.get(key) || 0;
     const glyph = FXEngine.HEAVY_BOX[mask] || "╋";
-    const isWithered = this.witheredSet.has(key);
-    const isBud =
-      this.activeBud && `${this.activeBud[0]},${this.activeBud[1]}` === key && this.replayPhase === "search";
+    const isBrown = this.brownSet.has(key);
+    const isHead =
+      this.activeHead &&
+      `${this.activeHead[0]},${this.activeHead[1]}` === key &&
+      this.replayPhase === "search";
 
-    if (isWithered) {
-      ctx.fillStyle = `rgba(104, 114, 132, ${0.42 * f})`;
+    if (isHead) {
+      // 当前探路前沿：终端淡绿反色高亮格
+      ctx.fillStyle = "#224a33";
+      ctx.fillRect(x, y, cs, cs);
+      ctx.fillStyle = "#bbf7d0";
+    } else if (isBrown) {
+      ctx.fillStyle = "#a86532";
     } else {
-      ctx.fillStyle = `rgba(245, 158, 11, ${0.84 * f})`;
+      ctx.fillStyle = "#86efac";
     }
-    ctx.font = `700 ${Math.floor(cs * 0.88)}px Consolas, monospace`;
-    ctx.fillText(glyph, cx, cy);
 
-    // 探路前沿闪烁芽点
-    if (isBud) {
-      const pulse = 0.65 + 0.35 * Math.sin(performance.now() * 0.018);
-      ctx.save();
-      ctx.fillStyle = `rgba(190, 242, 100, ${pulse})`;
-      ctx.shadowColor = "#bef264";
-      ctx.shadowBlur = 8;
-      ctx.beginPath();
-      ctx.arc(cx, cy, Math.max(3.2, cs * 0.19), 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
+    ctx.font = `700 ${Math.floor(cs * 0.94)}px Consolas, monospace`;
+    ctx.fillText(glyph, cx, cy);
   }
 
+  // 最终路径：荧光绿（#39ff14）纯 2D 重线制表符 + 暗绿单元格底
   _drawFinalPath(cs) {
     const ctx = this.ctx;
     const pts = this.finalPathPoints;
-    ctx.save();
-
-    // 底层柔光轨道
-    ctx.strokeStyle = "rgba(52, 211, 153, 0.32)";
-    ctx.lineWidth = Math.max(4, cs * 0.3);
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    pts.forEach(([pr, pc], idx) => {
-      const px = pc * cs + cs / 2;
-      const py = pr * cs + cs / 2;
-      if (idx === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    });
-    ctx.stroke();
-
-    // 顶层高亮重线制表符
-    ctx.fillStyle = "#34d399";
-    ctx.shadowColor = "rgba(52, 211, 153, 0.55)";
-    ctx.shadowBlur = 6;
-    ctx.font = `700 ${Math.floor(cs * 0.86)}px Consolas, monospace`;
+    ctx.font = `700 ${Math.floor(cs * 0.94)}px Consolas, monospace`;
     for (let i = 0; i < pts.length; i++) {
       const [pr, pc] = pts[i];
+      const x = pc * cs;
+      const y = pr * cs;
+      ctx.fillStyle = "#143018";
+      ctx.fillRect(x, y, cs, cs);
+
       let mask = 0;
       if (i > 0) mask |= FXEngine.dirBit(pr, pc, pts[i - 1][0], pts[i - 1][1]);
       if (i + 1 < pts.length) mask |= FXEngine.dirBit(pr, pc, pts[i + 1][0], pts[i + 1][1]);
-      const glyph = FXEngine.HEAVY_BOX[mask] || "●";
-      ctx.fillText(glyph, pc * cs + cs / 2, pr * cs + cs / 2);
+      const glyph = FXEngine.HEAVY_BOX[mask] || "■";
+
+      ctx.fillStyle = "#39ff14";
+      ctx.fillText(glyph, x + cs / 2, y + cs / 2);
     }
-    ctx.restore();
   }
 
-  _drawGlyphBadge(x, y, cx, cy, cs, bg, fg, label) {
+  _drawTermCell(x, y, cx, cy, cs, bg, fg, label) {
     const ctx = this.ctx;
     ctx.fillStyle = bg;
-    ctx.fillRect(x + 2, y + 2, cs - 4, cs - 4);
-    ctx.strokeStyle = fg;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 2.5, y + 2.5, cs - 5, cs - 5);
+    ctx.fillRect(x, y, cs, cs);
     ctx.fillStyle = fg;
-    ctx.font = `700 ${Math.max(10, Math.floor(cs * 0.54))}px Consolas, monospace`;
+    ctx.font = `700 ${Math.max(11, Math.floor(cs * 0.64))}px Consolas, monospace`;
     ctx.fillText(label, cx, cy + 0.5);
   }
 
-  _drawActor(row, col, cs, fg, bg, glyph, facingDr, facingDc) {
+  _drawActor(row, col, cs, bg, fg, glyph, facingDr, facingDc) {
     const ctx = this.ctx;
-    const cx = col * cs + cs / 2;
-    const cy = row * cs + cs / 2;
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, cs * 0.39, 0, Math.PI * 2);
+    const x = col * cs;
+    const y = row * cs;
     ctx.fillStyle = bg;
-    ctx.fill();
-    ctx.lineWidth = 1.8;
+    ctx.fillRect(x, y, cs, cs);
     ctx.strokeStyle = fg;
-    ctx.shadowColor = fg;
-    ctx.shadowBlur = 8;
-    ctx.stroke();
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, cs - 1, cs - 1);
 
-    ctx.shadowBlur = 0;
     ctx.fillStyle = fg;
-    ctx.font = `700 ${Math.max(11, Math.floor(cs * 0.56))}px Consolas, monospace`;
-    ctx.fillText(glyph, cx, cy + 0.5);
+    ctx.font = `700 ${Math.max(12, Math.floor(cs * 0.66))}px Consolas, monospace`;
+    ctx.fillText(glyph, x + cs / 2, y + cs / 2 + 0.5);
 
-    // 轻微朝向点，提示 SPACE 瞬移道具将跳往的方向
+    // 纯 2D 单元格边沿 2px 朝向指示条（无圆形）
     if (facingDr !== 0 || facingDc !== 0) {
       ctx.fillStyle = "#e6e9ef";
-      ctx.beginPath();
-      ctx.arc(cx + facingDc * cs * 0.37, cy + facingDr * cs * 0.37, 2.2, 0, Math.PI * 2);
-      ctx.fill();
+      if (facingDr === -1) ctx.fillRect(x + 4, y + 1, cs - 8, 2);
+      else if (facingDr === 1) ctx.fillRect(x + 4, y + cs - 3, cs - 8, 2);
+      else if (facingDc === -1) ctx.fillRect(x + 1, y + 4, 2, cs - 8);
+      else if (facingDc === 1) ctx.fillRect(x + cs - 3, y + 4, 2, cs - 8);
     }
-    ctx.restore();
   }
 }
