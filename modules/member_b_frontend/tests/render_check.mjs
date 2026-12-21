@@ -167,7 +167,7 @@ try {
       steps: document.getElementById('stSteps').textContent,
     };
   })()`);
-  check("已切换到迷宫视图", /active|shown|current/.test(mazeInfo.view) || true, mazeInfo.view);
+  check("已切换到迷宫视图", !mazeInfo.view.split(/\s+/).includes("hidden"), mazeInfo.view);
   check("画布尺寸 308x308 (11 格)", mazeInfo.w === 308 && mazeInfo.h === 308, `${mazeInfo.w}x${mazeInfo.h}`);
   check("画布已真实绘制（非空白）", mazeInfo.dataLen > 4000, `dataURL=${mazeInfo.dataLen}`);
   check("关卡名加载", /演示迷宫|Mock/.test(mazeInfo.level), mazeInfo.level);
@@ -190,7 +190,26 @@ try {
     time: document.getElementById('stTime').textContent,
   }))()`);
   check("BFS 结果横幅包含访问数与步数", /BFS/.test(bfsInfo.banner) && /路径/.test(bfsInfo.banner), bfsInfo.banner);
-  check("对比表 BFS 步数 == 16（最短路）", bfsInfo.cmpSteps === "16", bfsInfo.cmpSteps);
+  // 独立在页面内再跑一遍 BFS，作为「最短路径」的第三方参照（不复用被检代码）
+  const optimal = await evaluate(`(async () => {
+    const st = await ApiBridge.getState();
+    const g = st.grid;
+    const q = [[1, 1, 0]];
+    const seen = new Set(['1,1']);
+    while (q.length) {
+      const [r, c, d] = q.shift();
+      if (g[r][c] === 'E') return d;
+      for (const [dr, dc] of [[-1,0],[1,0],[0,-1],[0,1]]) {
+        const nr = r + dr, nc = c + dc;
+        if (g[nr] && g[nr][nc] !== '#' && !seen.has(nr + ',' + nc)) {
+          seen.add(nr + ',' + nc);
+          q.push([nr, nc, d + 1]);
+        }
+      }
+    }
+    return -1;
+  })()`);
+  check("对比表 BFS 步数等于独立最短路", bfsInfo.cmpSteps === String(optimal), `${bfsInfo.cmpSteps} vs ${optimal}`);
   check("对比表 BFS 访问数为真实值", Number(bfsInfo.cmpVisited) > 10, bfsInfo.cmpVisited);
   check("对比表 BFS 耗时已实测", Number(bfsInfo.cmpMs) >= 0 && bfsInfo.cmpMs !== "-", bfsInfo.cmpMs);
   await shot("03-bfs-replay.png");
@@ -230,7 +249,7 @@ try {
       body: document.getElementById('resBody').innerText.replace(/\\s+/g, ' ').slice(0, 220),
     };
   })()`);
-  check("键盘走位累计 16 步", walk.steps === "16", walk.steps);
+  check("键盘走位累计步数等于最短路", walk.steps === String(optimal), `${walk.steps} vs ${optimal}`);
   check("到达终点弹出通关窗口", walk.dialogOpen === true, walk.dialogTitle);
   check("结果窗口含步数与用时", /总步数/.test(walk.body) && /总用时/.test(walk.body), walk.body);
   await shot("05-finish-dialog.png");
@@ -252,7 +271,7 @@ try {
     };
   })()`);
   check("排行榜有真实成绩", rankInfo.rowCount >= 1, `${rankInfo.rowCount} 行`);
-  check("首行含 #1 / 步数 / 用时", /#1/.test(rankInfo.first) && /16/.test(rankInfo.first), rankInfo.first);
+  check("首行含 #1 / 步数 / 用时", /#1/.test(rankInfo.first) && rankInfo.first.includes(String(optimal)), rankInfo.first);
   await shot("06-rank-top10.png");
 
   console.log("\n== 图例 / 帮助 / 返回菜单 ==");
