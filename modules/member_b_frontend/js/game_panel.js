@@ -278,11 +278,31 @@ class GamePanel {
     this.paint();
   }
 
+  /**
+   * 按地图尺寸与画布可用空间计算格子边长并设置画布像素尺寸。
+   * 规则：格子边长取整数（保证像素对齐、字符清晰），并让整张迷宫完整落在绘制区内；
+   *       窗口尺寸变化时由 MainFrame 的 ResizeObserver 再次调用，实现"窗口随地图尺寸调整"。
+   */
   resizeCanvas() {
     if (!this.state || !this.state.rows || !this.state.cols) return;
     const rows = this.state.rows;
     const cols = this.state.cols;
-    const cellSize = cols >= 31 ? 20 : cols >= 25 ? 24 : 28;
+
+    const host = this.canvas.parentElement; // .canvas-inner
+    const availW = host ? host.clientWidth - 16 : 0;
+    const availH = host ? host.clientHeight - 24 : 0;
+
+    let cellSize = Math.min(
+      availW > 0 ? Math.floor(availW / cols) : 0,
+      availH > 0 ? Math.floor(availH / rows) : 0
+    );
+    if (!cellSize || cellSize < 8) {
+      // 绘制区尚未完成布局（例如视图处于隐藏状态）时按地图档位兜底
+      cellSize = cols >= 31 ? 20 : cols >= 25 ? 24 : 28;
+    }
+    // 上限固定为设计基准 28px（"按固定格子尺寸绘制"），空间不足时按整数等比缩小
+    cellSize = Math.max(8, Math.min(28, cellSize));
+
     const w = cols * cellSize;
     const h = rows * cellSize;
     if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -480,12 +500,17 @@ class GamePanel {
   }
 
   // 最终路径：荧光绿（#39ff14）纯 2D 重线制表符 + 暗绿单元格底
+  // 起点 S 与终点 E 格不覆盖绘制，保证起终点标记在路径高亮后依然可见
   _drawFinalPath(cs) {
     const ctx = this.ctx;
     const pts = this.finalPathPoints;
+    const grid = (this.state && this.state.grid) || [];
     ctx.font = `700 ${Math.floor(cs * 0.94)}px Consolas, monospace`;
     for (let i = 0; i < pts.length; i++) {
       const [pr, pc] = pts[i];
+      const ch = (grid[pr] || "")[pc];
+      if (ch === "S" || ch === "E") continue;
+
       const x = pc * cs;
       const y = pr * cs;
       ctx.fillStyle = "#143018";

@@ -39,6 +39,17 @@
 1. 打开 Visual Studio → 选择 **“打开本地文件夹”** → 选中本工程根目录 `MazeBattleSystem`。
 2. 等待 CMake 自动配置完成后，在启动项下拉框选择 `maze_client.exe`、`maze_server.exe`、`demo_algo_cli.exe` 或 `demo_net_cli.exe` 直接编译运行。
 
+> 若 Visual Studio 未勾选 CMake 组件、或机器上根本没有 CMake / Ninja，可用下面的免 CMake 构建脚本。
+
+### 2.1 免 CMake 构建（仅需 Visual Studio 的 MSVC）
+```powershell
+& ".\scripts\build-msvc.ps1"          # 首次或改了源码后
+& ".\scripts\build-msvc.ps1" -Clean   # 需要全量重编时
+```
+- 直接用 `cl.exe`（`/MT` 静态链接）编译 `maze_client`、`maze_server`、`demo_algo_cli`、`demo_net_cli`，产物在 `build-msvc\bin\`，并同步生成 `dist\`；
+- 不依赖 CMake / Ninja，也不修改任何系统配置；
+- **适用场景**：Windows 11 默认开启「智能应用控制（Smart App Control）」的机器会拦截未签名的 MinGW 产物（提示“此应用无法运行/已被应用控制策略阻止”），而本机 MSVC 编译的程序可正常启动。
+
 ### 3. 生成干净课程提交压缩包（自动排除编译产物）
 ```powershell
 & ".\scripts\pack_submission.ps1"

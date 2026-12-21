@@ -1008,3 +1008,121 @@ code {
 .result-body strong {
   color: var(--text-primary);
 }
+
+/* ============================================================================
+ * 菜单栏（关卡 / 联机 / 帮助）
+ * 与命令行顶栏同族的单行条，浮层菜单靠纯色表面层级区分，不使用圆角与阴影
+ * ============================================================================ */
+.menubar {
+  flex: 0 0 30px;
+  height: 30px;
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 0 14px;
+  background: var(--surface-1);
+  border-bottom: 1px solid var(--rule-subtle);
+  position: relative;
+  z-index: 70;
+  font-size: 12px;
+}
+
+.menubar-brand {
+  font-size: 10.5px;
+  letter-spacing: 1.4px;
+  color: var(--text-dim);
+  margin-right: 16px;
+  text-transform: uppercase;
+}
+
+.menu-root {
+  position: relative;
+}
+
+.menu-title {
+  background: transparent;
+  border: none;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 5px 12px;
+  cursor: pointer;
+}
+
+.menu-title:hover,
+.menu-root.open .menu-title {
+  background: var(--surface-3);
+  color: #ffffff;
+}
+
+.menu-panel {
+  position: absolute;
+  top: calc(100% + 1px);
+  left: 0;
+  min-width: 262px;
+  background: var(--surface-2);
+  border-top: 2px solid var(--c-bfs);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  z-index: 80;
+}
+
+.menu-item {
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  border: none;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  padding: 6px 10px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.menu-item:hover {
+  background: var(--surface-3);
+  color: var(--c-bfs);
+}
+
+.menu-item:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.menu-sep {
+  height: 1px;
+  background: var(--rule-subtle);
+  margin: 4px 8px;
+}
+
+.menubar-right {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 成绩面板（本局成绩 + 榜单摘要） */
+.score-table td:first-child {
+  color: var(--text-secondary);
+  width: 96px;
+}
+
+.score-val {
+  text-align: right;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.score-open-btn {
+  margin-top: 8px;
+  color: var(--text-secondary);
+}
+
+.score-open-btn:hover:not(:disabled) {
+  color: var(--c-bfs);
+}
