@@ -678,6 +678,17 @@
   });
 
   // ---------------------------------------------------------------------------
+  // Mock 模式真实计时刷新：不依赖移动事件，每 100ms 更新 TIME 单元格
+  // （LIVE 模式由后端轮询回传权威 elapsedSec，此处不干预）
+  // ---------------------------------------------------------------------------
+  setInterval(() => {
+    if (!ApiBridge.isMock || activeView !== "game" || !currentState) return;
+    const lp = currentState.localPlayer;
+    if (!lp || lp.finished) return;
+    document.getElementById("stTime").textContent = `${ApiBridge.peekElapsedSec().toFixed(2)}s`;
+  }, 100);
+
+  // ---------------------------------------------------------------------------
   // 初始化启动
   // ---------------------------------------------------------------------------
   async function init() {
