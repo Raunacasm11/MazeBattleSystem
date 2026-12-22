@@ -99,6 +99,44 @@
   <!-- 视图 2：关卡主工作区（纯 2D 终端质感，保留鼠标与键盘双操作）           -->
   <!-- =================================================================== -->
   <section id="viewGame" class="view-game hidden">
+    <!-- 菜单栏：关卡 / 联机 / 帮助（鼠标点击 + Alt+1/2/3 + ↑/↓ + Enter + Esc） -->
+    <nav class="menubar" id="menuBar" aria-label="主菜单">
+      <span class="menubar-brand">MAZE :: BATTLE</span>
+
+      <div class="menu-root" data-menu="level">
+        <button class="menu-title" type="button" data-title="level" aria-haspopup="true">关卡</button>
+        <div class="menu-panel hidden" role="menu">
+          <button class="menu-item" type="button" role="menuitem" data-action="levelTree">关卡树选关…</button>
+          <button class="menu-item" type="button" role="menuitem" data-action="restart">重新开始本关</button>
+          <button class="menu-item" type="button" role="menuitem" data-action="generator">随机生成迷宫…</button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" type="button" role="menuitem" data-action="importMap">导入文本地图 (.txt)…</button>
+          <button class="menu-item" type="button" role="menuitem" data-action="exportMap">导出文本地图 (.txt)…</button>
+          <button class="menu-item" type="button" role="menuitem" data-action="saveMap">保存至 maps/ 目录…</button>
+        </div>
+      </div>
+
+      <div class="menu-root" data-menu="net">
+        <button class="menu-title" type="button" data-title="net" aria-haspopup="true">联机</button>
+        <div class="menu-panel hidden" role="menu">
+          <button class="menu-item" type="button" role="menuitem" data-action="onlineJoin">加入房间 / 填写服务器地址…</button>
+          <button class="menu-item" type="button" role="menuitem" data-action="onlineReconnect">断线重连（30 秒内有效）</button>
+          <button class="menu-item" type="button" role="menuitem" data-action="onlineLeave">退出联机，回到单机</button>
+        </div>
+      </div>
+
+      <div class="menu-root" data-menu="help">
+        <button class="menu-title" type="button" data-title="help" aria-haspopup="true">帮助</button>
+        <div class="menu-panel hidden" role="menu">
+          <button class="menu-item" type="button" role="menuitem" data-action="help">操作说明与数据结构</button>
+          <button class="menu-item" type="button" role="menuitem" data-action="legend">显示完整图例（12 项）</button>
+          <button class="menu-item" type="button" role="menuitem" data-action="about">关于本系统</button>
+        </div>
+      </div>
+
+      <span class="menubar-right" id="lblMenuNetState">联机：未连接</span>
+    </nav>
+
     <!-- 极简顶栏（Command Bar） -->
     <header class="cmd-bar">
       <div class="cmd-bar-left">
@@ -174,7 +212,7 @@
         </div>
       </section>
 
-      <!-- 右侧终端检验栏（3 组纯排版分区，无矩形外框） -->
+      <!-- 右侧终端检验栏（4 组纯排版分区，无矩形外框） -->
       <aside class="inspector-panel">
         <!-- 组 1：寻路与回放控制 -->
         <section class="term-card">
@@ -265,7 +303,7 @@
             <!-- 可折叠等价鼠标方向键 -->
             <div class="dpad-collapsible">
               <button id="btnToggleDpad" class="dpad-fold-btn" type="button">▸ 展开鼠标方向键（等价 WASD）</button>
-              <div id="dpadBody" class="dpad-body hidden">
+              <div class="dpad-body hidden" id="dpadBody">
                 <div class="mini-dpad">
                   <div></div>
                   <button class="dpad-btn" data-dir="up" title="上 (W / ↑)">↑</button>
@@ -276,6 +314,37 @@
                 </div>
               </div>
             </div>
+          </div>
+        </section>
+
+        <!-- 组 4：成绩面板（本局步数/用时 + C++ 顺序表 Top10 摘要） -->
+        <section class="term-card">
+          <div class="term-card-head">04 / 成绩面板</div>
+          <div class="term-card-body">
+            <table class="cli-table score-table">
+              <tbody>
+                <tr>
+                  <td>本局步数</td>
+                  <td id="scoreSteps" class="num-mono score-val">0</td>
+                </tr>
+                <tr>
+                  <td>本局用时</td>
+                  <td id="scoreTime" class="num-mono score-val">0.00s</td>
+                </tr>
+                <tr>
+                  <td>历史最佳</td>
+                  <td id="scoreBest" class="num-mono score-val">-</td>
+                </tr>
+                <tr>
+                  <td>榜单记录</td>
+                  <td id="scoreCount" class="num-mono score-val">0 条</td>
+                </tr>
+              </tbody>
+            </table>
+            <button id="btnScoreRank" class="cli-btn full-w score-open-btn" type="button">
+              [ ≡ 打开 Top10 榜单 ]
+            </button>
+            <div class="table-footnote">* 最佳成绩与榜单条数来自 C++17 后端 data/records.csv 顺序表（按用时升序、同用时按步数升序）</div>
           </div>
         </section>
       </aside>

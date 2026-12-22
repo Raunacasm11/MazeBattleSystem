@@ -1,6 +1,7 @@
 # 编译产物、演示发布包与提交压缩包（提交源码时不得包含）
 build/
 build-vs/
+build-msvc/
 out/
 dist/
 submission/

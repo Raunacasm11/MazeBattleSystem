@@ -27,6 +27,63 @@
   };
 
   // ---------------------------------------------------------------------------
+  // 平滑计时器（与 150ms 后端轮询解耦）
+  //   严格以 C++ 后端 localPlayer.timerStarted 与 elapsedSec 为权威基准：
+  //   - 未移动 / 等待开局 / 已结束时停止走时，避免未起步时数字跳动；
+  //   - 开始走时后本地每 100ms 平滑刷新，偏差 >0.4s 时对齐后端基准。
+  // ---------------------------------------------------------------------------
+  const uiClock = { base: 0, anchor: 0, running: false };
+
+  function currentElapsedSec() {
+    if (!uiClock.running) return uiClock.base;
+    return uiClock.base + (performance.now() - uiClock.anchor) / 1000;
+  }
+
+  function syncClock(elapsedSec, running) {
+    const v = Number(elapsedSec) || 0;
+    const isRunning = Boolean(running);
+    if (!isRunning) {
+      uiClock.base = v;
+      uiClock.anchor = performance.now();
+      uiClock.running = false;
+      return;
+    }
+    const drift = Math.abs(currentElapsedSec() - v);
+    if (!uiClock.running || v === 0 || drift > 0.4) {
+      uiClock.base = v;
+      uiClock.anchor = performance.now();
+    }
+    uiClock.running = true;
+  }
+
+  function renderClock() {
+    const text = `${currentElapsedSec().toFixed(2)}s`;
+    document.getElementById("stTime").textContent = text;
+    document.getElementById("scoreTime").textContent = text;
+  }
+
+  setInterval(renderClock, 100);
+
+  // ---------------------------------------------------------------------------
+  // 成绩面板（同步 C++17 后端 RecordStore Top10）
+  // ---------------------------------------------------------------------------
+  async function refreshScorePanel() {
+    let records = [];
+    try {
+      const res = await ApiBridge.getRecords();
+      records = (res && res.records) || [];
+    } catch (_) {
+      records = [];
+    }
+    const best = records.reduce((acc, r) => {
+      const sec = Number(r.elapsedSec);
+      return Number.isFinite(sec) && (acc === null || sec < acc) ? sec : acc;
+    }, null);
+    document.getElementById("scoreBest").textContent = best === null ? "-" : `${best.toFixed(2)}s`;
+    document.getElementById("scoreCount").textContent = `${records.length} 条`;
+  }
+
+  // ---------------------------------------------------------------------------
   // 双向雷达扫描覆写转场（绝不将旧画面涂黑，新画面实时覆写遮盖旧画面）
   // ---------------------------------------------------------------------------
   function switchView(targetView, prepareNewView = null) {
@@ -127,10 +184,18 @@
 
     const lp = state.localPlayer || {};
     document.getElementById("stSteps").textContent = lp.steps ?? 0;
-    document.getElementById("stTime").textContent = `${Number(lp.elapsedSec || 0).toFixed(2)}s`;
+    document.getElementById("scoreSteps").textContent = lp.steps ?? 0;
+    const clockRunning =
+      Boolean(lp.timerStarted) &&
+      !lp.finished &&
+      state.mode !== "online_waiting" &&
+      state.mode !== "online_finished";
+    syncClock(lp.elapsedSec, clockRunning);
+    renderClock();
     document.getElementById("stSeed").textContent = state.seed || "-";
     document.getElementById("lblTeleport").textContent = lp.teleportCharges ?? 0;
     document.getElementById("stOnline").textContent = state.onlineStatus || "单机模式";
+    document.getElementById("lblMenuNetState").textContent = `联机：${state.onlineStatus || "未连接"}`;
 
     const btnFog = document.getElementById("btnToggleFog");
     btnFog.textContent = `[ 迷雾: ${state.fogOfWar ? "开" : "关"} ]`;
@@ -188,8 +253,10 @@
     const oppWrap = document.getElementById("stOpponentWrap");
     if (state.hasRemotePlayer && state.remotePlayer) {
       oppWrap.classList.remove("hidden");
+      const rp = state.remotePlayer;
+      const cell = Number.isFinite(rp.row) && Number.isFinite(rp.col) ? ` @(${rp.row},${rp.col})` : "";
       document.getElementById("stOpponent").textContent =
-        `${state.remotePlayer.name} (${state.remotePlayer.steps}步)`;
+        `${rp.name || "对手"} ${Number(rp.steps || 0)}步${cell}`;
     } else {
       oppWrap.classList.add("hidden");
     }
@@ -211,6 +278,7 @@
          <p>成绩与种子已写入顺序表排行榜文件。</p>
          ${unlockedHtml}`
       );
+      refreshScorePanel();
     }
     if (!lp.finished) lastShownFinished = false;
 
@@ -433,11 +501,18 @@
     panel.setFrameInterval(val);
   });
 
-  document.getElementById("btnRestart").addEventListener("click", async () => {
+  // 重新开始（按钮与「关卡」菜单共用同一实现）
+  async function doRestart() {
     panel.clearReplay();
+    resetCompareTable();
     const res = await ApiBridge.restart();
     if (res && res.state) applyState(res.state);
-  });
+    if (res && !res.ok && res.message) {
+      document.getElementById("eventBanner").textContent = res.message;
+    }
+    refreshScorePanel();
+  }
+  document.getElementById("btnRestart").addEventListener("click", doRestart);
 
   document.getElementById("btnSaveName").addEventListener("click", async () => {
     const name = document.getElementById("inpPlayerName").value.trim();
@@ -455,7 +530,11 @@
   document.getElementById("btnGameLevelTree").addEventListener("click", openLevelTreeModal);
   document.getElementById("btnGameRank").addEventListener("click", openRankModal);
   document.getElementById("btnOnlineQuick").addEventListener("click", openOnlineModal);
-  document.getElementById("btnOpenGenerator").addEventListener("click", () => Dialogs.open("modalGenerator"));
+  // 随机生成弹窗（顶栏按钮与「关卡」菜单共用）
+  function openGeneratorModal() {
+    Dialogs.open("modalGenerator");
+  }
+  document.getElementById("btnOpenGenerator").addEventListener("click", openGeneratorModal);
 
   // 随机迷宫生成
   document.getElementById("btnDoGenerate").addEventListener("click", async (e) => {
@@ -522,7 +601,7 @@
   });
 
   // 导出文本地图 (.txt)
-  document.getElementById("btnExportMap").addEventListener("click", async () => {
+  async function doExportMap() {
     mapDropdownMenu.classList.add("hidden");
     const res = await ApiBridge.exportMap();
     if (!res || !res.ok) {
@@ -539,10 +618,11 @@
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     document.getElementById("eventBanner").textContent = `已导出文本地图：${a.download}`;
-  });
+  }
+  document.getElementById("btnExportMap").addEventListener("click", doExportMap);
 
   // 保存至 maps/
-  document.getElementById("btnSaveMap").addEventListener("click", async () => {
+  async function doSaveMap() {
     mapDropdownMenu.classList.add("hidden");
     const name = prompt("请输入文件名（仅英文字母/数字/下划线，自动附加 .txt）：", "custom_maze");
     if (!name) return;
@@ -551,7 +631,8 @@
     if (res && res.message) {
       Dialogs.showInfo("保存地图", `<p>${Dialogs.escapeHtml(res.message)}</p>`);
     }
-  });
+  }
+  document.getElementById("btnSaveMap").addEventListener("click", doSaveMap);
 
   // 联机连接 / 重连 / 退出
   document.getElementById("btnDoConnect").addEventListener("click", async (e) => {
@@ -597,30 +678,130 @@
     }
   });
 
-  document.getElementById("btnDoDisconnect").addEventListener("click", async () => {
+  async function doOnlineDisconnect() {
     const res = await ApiBridge.onlineDisconnect();
     if (res && res.state) applyState(res.state, false);
     Dialogs.close("modalOnline");
-  });
+  }
+  document.getElementById("btnDoDisconnect").addEventListener("click", doOnlineDisconnect);
 
-  // 帮助弹窗
-  document.getElementById("btnOpenHelp").addEventListener("click", () => {
+  // 帮助弹窗（按钮与「帮助」菜单共用）
+  function openHelp() {
     Dialogs.showInfo(
       "操作与数据结构说明",
       `<p><strong>移动与道具</strong>：<code>WASD</code> / 方向键与折叠面板方向键等价；拾取 <code>✦</code>（<code>I</code>）后按 <code>SPACE</code> 沿朝向跨 2 格瞬移。</p>
-       <p><strong>文本导入/导出</strong>：通过顶栏 <code>[ 地图 ▾ ]</code> 导入或导出 <code>.txt</code>（<code>#</code> 墙、空格 通路、<code>S</code> 起点、<code>E</code> 终点，及可选 <code>T/P/I</code>）。</p>
+       <p><strong>文本导入/导出</strong>：通过顶栏 <code>[ 地图 ▾ ]</code> 或「关卡」菜单导入或导出 <code>.txt</code>（<code>#</code> 墙、空格 通路、<code>S</code> 起点、<code>E</code> 终点，及可选 <code>T/P/I</code>）。</p>
        <p><strong>随机数种子</strong>：进入关卡默认以开启时间为种子生成，可在“随机生成”中手动填写种子复现；种子会同步记录至 Top10 排行榜。</p>
        <p><strong>BFS vs DFS 寻路</strong>：BFS（队列）求最短路径，已探索格呈淡蓝色；DFS（显式栈）活枝呈淡绿色、回溯已过分支呈褐色；最终路径统一高亮荧光绿。对比表耗时为 C++17 核心纯计算耗时；视野迷雾开启时自动寻路禁用。</p>
-       <p><strong>联机对战</strong>：先启动 <code>maze_server.exe</code>，两端连接同端口同步竞速，支持 30 秒断线重连与服务端权威判胜。</p>`
+       <p><strong>联机对战</strong>：先启动 <code>maze_server.exe</code>，两端连接同端口同步竞速，支持 30 秒断线重连与服务端权威判胜。</p>
+       <p><strong>菜单栏快捷键</strong>：<code>Alt+1</code> 关卡、<code>Alt+2</code> 联机、<code>Alt+3</code> 帮助，<code>↑/↓</code> 选择，<code>Enter</code> 执行，<code>Esc</code> 收起。</p>`
     );
-  });
+  }
+  document.getElementById("btnOpenHelp").addEventListener("click", openHelp);
+
+  function openAbout() {
+    Dialogs.showInfo(
+      "关于本系统",
+      `<p><strong>迷宫闯关对战系统</strong> v1.1.0 · 数据结构课程设计</p>
+       <p>核心特征：本系统强依赖 C++17 底层引擎（<code>MazeMap</code>、<code>BFSFinder</code>、<code>DFSFinder</code>、<code>LevelTree</code>、<code>RecordStore</code>、<code>GameServer</code>/<code>NetClient</code>），通过本地 HTTP 桥接向 HTML5 Canvas 前端提供状态与算法结果。</p>
+       <p>界面层仅负责绘制、交互与回放，不实现寻路算法、不持有核心数据结构、不参与胜负判定。</p>`
+    );
+  }
+
+  function openLegend() {
+    legendPinned = true;
+    setLegendVisible(true);
+  }
 
   // ---------------------------------------------------------------------------
-  // 全局键盘快捷键（起始页纯键盘导航 + 关卡页移动与控制）
+  // 菜单栏：关卡 / 联机 / 帮助
+  //   菜单项与按钮共用同一批命名处理函数；
+  //   支持鼠标、Alt+1/2/3、↑/↓ 切换焦点、Enter/Space 执行、Esc 收起。
+  // ---------------------------------------------------------------------------
+  const menuRoots = Array.from(document.querySelectorAll(".menu-root"));
+  const MENU_SHORTCUT = { Digit1: 0, Digit2: 1, Digit3: 2 };
+
+  const menuHandlers = {
+    levelTree: () => openLevelTreeModal(),
+    restart: () => doRestart(),
+    generator: () => openGeneratorModal(),
+    importMap: () => triggerImportPicker(),
+    exportMap: () => doExportMap(),
+    saveMap: () => doSaveMap(),
+    onlineJoin: () => openOnlineModal(),
+    onlineReconnect: () => {
+      openOnlineModal();
+      const btn = document.getElementById("btnDoReconnect");
+      if (btn) btn.focus();
+    },
+    onlineLeave: () => doOnlineDisconnect(),
+    help: () => openHelp(),
+    legend: () => openLegend(),
+    about: () => openAbout(),
+  };
+
+  function closeMenus() {
+    menuRoots.forEach((root) => {
+      root.classList.remove("open");
+      const panelEl = root.querySelector(".menu-panel");
+      if (panelEl) panelEl.classList.add("hidden");
+    });
+    const active = document.activeElement;
+    if (active && active.classList && active.classList.contains("menu-item")) active.blur();
+  }
+
+  function openMenu(index) {
+    closeMenus();
+    const root = menuRoots[index];
+    if (!root) return;
+    root.classList.add("open");
+    const panelEl = root.querySelector(".menu-panel");
+    if (panelEl) panelEl.classList.remove("hidden");
+  }
+
+  function anyMenuOpen() {
+    return menuRoots.some((root) => root.classList.contains("open"));
+  }
+
+  menuRoots.forEach((root, index) => {
+    const title = root.querySelector(".menu-title");
+    const panelEl = root.querySelector(".menu-panel");
+
+    title.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (root.classList.contains("open")) closeMenus();
+      else openMenu(index);
+    });
+
+    title.addEventListener("mouseenter", () => {
+      if (anyMenuOpen() && !root.classList.contains("open")) openMenu(index);
+    });
+
+    panelEl.addEventListener("click", (e) => {
+      const item = e.target.closest(".menu-item");
+      if (!item) return;
+      e.stopPropagation();
+      const handler = menuHandlers[item.getAttribute("data-action")];
+      closeMenus();
+      if (handler) handler();
+    });
+  });
+
+  document.addEventListener("click", () => closeMenus());
+
+  document.getElementById("btnScoreRank").addEventListener("click", openRankModal);
+
+  // ---------------------------------------------------------------------------
+  // 全局键盘快捷键（起始页纯键盘导航 + 关卡页移动与控制 + 菜单栏助记键）
   // ---------------------------------------------------------------------------
   window.addEventListener("keydown", (e) => {
     if (e.code === "Escape") {
       if (Dialogs.closeTopModal()) {
+        e.preventDefault();
+        return;
+      }
+      if (anyMenuOpen()) {
+        closeMenus();
         e.preventDefault();
         return;
       }
@@ -637,6 +818,39 @@
 
     if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
     if (Dialogs.hasOpenModal()) return;
+
+    // 菜单栏助记键：Alt+1 / Alt+2 / Alt+3 直接展开「关卡 / 联机 / 帮助」
+    if (e.altKey && MENU_SHORTCUT[e.code] !== undefined && activeView === "game") {
+      e.preventDefault();
+      openMenu(MENU_SHORTCUT[e.code]);
+      const firstItem = menuRoots[MENU_SHORTCUT[e.code]].querySelector(".menu-item");
+      if (firstItem) firstItem.focus();
+      return;
+    }
+
+    // 菜单展开时：↑/↓ 切换焦点，Enter/Space 直接执行当前菜单项（避免先关闭菜单吞掉点击事件）
+    if (anyMenuOpen()) {
+      const openRoot = menuRoots.find((r) => r.classList.contains("open"));
+      const items = Array.from(openRoot.querySelectorAll(".menu-item"));
+      if (e.code === "ArrowDown" || e.code === "ArrowUp") {
+        e.preventDefault();
+        const cur = items.indexOf(document.activeElement);
+        const step = e.code === "ArrowDown" ? 1 : -1;
+        items[(cur + step + items.length) % items.length].focus();
+        return;
+      }
+      if (e.code === "Enter" || e.code === "Space") {
+        const focused = document.activeElement;
+        if (focused && items.includes(focused)) {
+          e.preventDefault();
+          const handler = menuHandlers[focused.getAttribute("data-action")];
+          closeMenus();
+          if (handler) handler();
+          return;
+        }
+      }
+      closeMenus();
+    }
 
     if (activeView === "start") {
       if (e.code === "ArrowDown" || e.code === "KeyS") {
@@ -692,6 +906,24 @@
       applyState(st, false);
     } catch (_) {
       // 忽略首次拉取异常
+    }
+
+    refreshScorePanel();
+
+    // 绘制区尺寸变化（窗口缩放）时重算整数格子边长，保证迷宫始终完整可见
+    const stageHost = document.querySelector(".canvas-inner");
+    if (stageHost && typeof ResizeObserver !== "undefined") {
+      let pending = 0;
+      const ro = new ResizeObserver(() => {
+        if (pending) return;
+        pending = requestAnimationFrame(() => {
+          pending = 0;
+          if (!currentState) return;
+          panel.resizeCanvas();
+          panel.paint();
+        });
+      });
+      ro.observe(stageHost);
     }
 
     if (!ApiBridge.isMock) {

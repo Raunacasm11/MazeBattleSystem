@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(MazeBattleSystem VERSION 1.0.0 LANGUAGES CXX)
+project(MazeBattleSystem VERSION 1.1.0 LANGUAGES CXX)
 
 # 统一使用 C++17 标准，禁用非标准扩展以确保 MSVC 与 MinGW g++ 行为一致
 set(CMAKE_CXX_STANDARD 17)

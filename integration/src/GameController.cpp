@@ -858,6 +858,7 @@ std::string GameController::getStateJson() const {
         << "\"facingDr\":" << localPlayer_.facingDr << ","
         << "\"facingDc\":" << localPlayer_.facingDc << ","
         << "\"steps\":" << localPlayer_.steps << ","
+        << "\"timerStarted\":" << (localPlayer_.timerStarted ? "true" : "false") << ","
         << "\"elapsedSec\":" << formatDouble2(localPlayer_.currentElapsedSec()) << ","
         << "\"teleportCharges\":" << localPlayer_.teleportCharges << ","
         << "\"finished\":" << (localPlayer_.finished ? "true" : "false")
