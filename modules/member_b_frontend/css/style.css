@@ -1129,3 +1129,48 @@ code {
 .score-open-btn:hover:not(:disabled) {
   color: var(--c-bfs);
 }
+
+/* 窄窗口适配：宽度不足时改为上下布局，保证迷宫可见 */
+@media (max-width: 760px) {
+  .cmd-bar {
+    height: auto;
+    flex-wrap: wrap;
+    padding: 6px 10px;
+  }
+  .cmd-bar-left,
+  .cmd-bar-right {
+    flex-wrap: wrap;
+  }
+  .level-name {
+    white-space: nowrap;
+  }
+  .graph-badge {
+    display: none;
+  }
+  .game-workspace {
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+  }
+  .maze-stage {
+    flex: 0 0 auto;
+  }
+  .canvas-inner {
+    flex: 0 0 auto;
+    height: min(92vw, 60vh);
+  }
+  .inspector-panel {
+    flex: 0 0 auto;
+    overflow: visible;
+    border-left: none;
+    border-top: 1px solid var(--rule-subtle);
+    padding: 12px 0 8px;
+  }
+  .dropdown-menu {
+    left: 0;
+    right: auto;
+  }
+  .vim-right {
+    display: none;
+  }
+}
